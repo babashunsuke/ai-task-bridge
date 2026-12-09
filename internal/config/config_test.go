@@ -26,7 +26,7 @@ projects:
   - key: sample-product
     name: "Sample Product"
     repositories:
-      - { owner: example-org, repo: sample-product, primary: true, source: "example-org/sample-product" }
+      - { owner: example-org, repo: sample-product, primary: true }
       - { owner: example-org, repo: sample-driver, task_types: [unit-test, code-analysis] }
       - { owner: example-org, repo: sample-tools, task_types: [documentation] }
 `

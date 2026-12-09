@@ -76,8 +76,6 @@ type RepositoryConfig struct {
 	// TaskTypes を指定すると、その作業種別のタスクはこのリポジトリに登録されます。
 	// 未指定のリポジトリは primary 指定時のみ既定先として使われます。
 	TaskTypes []string `yaml:"task_types"`
-	// Source は対象ソースの表記(表示用)。
-	Source string `yaml:"source"`
 }
 
 // FullName は Gitea の "owner/repo" 表記を返します。

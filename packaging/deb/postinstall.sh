@@ -58,6 +58,7 @@ case "$1" in
         notify "設定ファイルは既存のものを保持しています(上書きしていません): $CONF"
         notify "このバージョンの既定値を含むテンプレート: $TEMPLATE"
         notify "差分の確認例: diff -u \"$CONF\" \"$TEMPLATE\""
+        notify "設定項目が変更された版では 'config validate' がエラーになる場合があります。"
       fi
     fi
 

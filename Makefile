@@ -1,7 +1,7 @@
 BINARY      := bin/ai-task-bridge
 CLI_BINARY  := bin/ai-task-bridge-cli
 GO          := go
-VERSION     ?= 0.2.1
+VERSION     ?= 0.2.2
 LDFLAGS     := -s -w -X main.version=$(VERSION)
 DIST_DIR    := dist
 PKG_NAME    := ai-task-bridge

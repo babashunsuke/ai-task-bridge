@@ -98,6 +98,11 @@ ai-task-bridge: 差分の確認例: diff -u ...
 
 既定値の変更を取り込みたい場合は手動で反映してください。
 
+> **設定の構文チェックについて**
+> 設定は未知のフィールドをエラーにします(`KnownFields`)。バージョンアップで
+> 項目が削除された場合、古い設定は `config validate` でエラーになります。
+> その場合はエラー箇所を削除するか、最新のテンプレートを基に見直してください。
+
 ```bash
 diff -u /etc/ai-task-bridge/config.yaml \
         /usr/share/doc/ai-task-bridge/examples/config.yaml.example

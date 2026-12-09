@@ -77,7 +77,6 @@ gitea:
 #     repositories[] 1件以上。owner / repo が必須。
 #                    primary: true をちょうど1つ指定する。
 #                    task_types は任意(指定すると作業種別で振り分け)。
-#                    source は表示用の対象ソース表記(任意)。
 projects:
   - key: sample-product
     name: "Sample Product"
@@ -86,15 +85,12 @@ projects:
       - owner: example-org
         repo: sample-product
         primary: true
-        source: "example-org/sample-product"
       - owner: example-org
         repo: sample-driver
         task_types: ["unit-test", "code-analysis"]
-        source: "example-org/sample-driver"
       - owner: example-org
         repo: sample-tools
         task_types: ["documentation", "technical-research"]
-        source: "example-org/sample-tools"
 
   - key: sample-service-a
     name: "Sample Service A"
@@ -102,7 +98,6 @@ projects:
       - owner: example-org
         repo: sample-service-a
         primary: true
-        source: "example-org/sample-service-a"
 
   - key: development-tools
     name: "Development Tools"
@@ -110,7 +105,6 @@ projects:
       - owner: example-org
         repo: development-tools
         primary: true
-        source: "example-org/development-tools"
 
 # [任意] リースと同時実行の制御(すべて既定値あり)
 lease:
