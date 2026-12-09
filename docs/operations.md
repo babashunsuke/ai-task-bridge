@@ -58,6 +58,21 @@ sudo ai-task-bridge-cli --config $CONF gitea resync   # 失敗分を再試行対
 * Issue は `TASK-ID` マーカーで重複作成を防止しています。
 * Gitea Issue 上のラベル変更・クローズはタスク状態に反映されません(正本は SQLite)。
 
+## 4.1 Gitea トークンの管理
+
+```bash
+sudo ai-task-bridge-cli --config $CONF gitea token check    # 復号・認証の確認
+sudo ai-task-bridge-cli --config $CONF gitea token set      # 再登録/ローテーション
+sudo ai-task-bridge-cli --config $CONF gitea token remove   # 削除
+```
+
+ローテーション手順:
+1. Gitea で新しいトークンを発行
+2. `gitea token set` で上書き登録
+3. `sudo systemctl restart ai-task-bridge`
+4. `gitea token check` と `gitea ping` で確認
+5. Gitea 側で古いトークンを失効
+
 ## 5. バックアップ
 
 ```bash

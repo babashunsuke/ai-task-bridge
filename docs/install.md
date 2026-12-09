@@ -147,37 +147,51 @@ sudo ./scripts/install.sh ./bin/ai-task-bridge ./bin/ai-task-bridge-cli ./config
 sudo -u ai-task-bridge ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml config validate
 ```
 
-## 4. Gitea トークンの登録(暗号化 Credentials)
+## 4. Gitea トークンの登録
 
-トークンは平文で設定ファイルに書かず、systemd Credentials として登録します。
-**`CREDENTIALS_DIRECTORY` を自分で設定する必要はありません**(systemd が自動で用意します)。
+Gitea でトークンを発行したら(Settings → Applications → Generate New Token、
+スコープは **`write:issue`** のみ)、1コマンドで登録できます。
 
 ```bash
-# TPM2 がある場合(推奨)
-echo -n '<GITEA_TOKEN>' | sudo systemd-creds encrypt --name=gitea_token \
-  --with-key=host+tpm2 /dev/stdin /etc/credstore.encrypted/gitea_token
-
-# TPM2 が無い場合
-echo -n '<GITEA_TOKEN>' | sudo systemd-creds encrypt --name=gitea_token \
-  --with-key=host /dev/stdin /etc/credstore.encrypted/gitea_token
-
-sudo chmod 600 /etc/credstore.encrypted/gitea_token
-sudo chown root:root /etc/credstore.encrypted/gitea_token
+sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml gitea token set
+#   → トークンの入力が求められます(入力は画面に表示されません)
 ```
 
-登録すると、systemd がサービス起動時に以下を自動で行います:
+これだけで暗号化(TPM2)と配置が完了します。続けて確認してください。
 
-1. `/etc/credstore.encrypted/gitea_token` を復号する
-2. 復号結果を `/run/credentials/ai-task-bridge.service/gitea_token` に置く
-3. 環境変数 `CREDENTIALS_DIRECTORY` をそのディレクトリに設定する
+```bash
+sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml gitea token check
+#   OK: decrypted /etc/credstore.encrypted/gitea_token (length 40)
+#   OK: authenticated to http://gitea.example.internal:3000
+```
 
-アプリは `$CREDENTIALS_DIRECTORY/gitea_token` を読むだけです。
+設定で Gitea を有効にします(`token_credential` の名前は既定で `gitea_token`)。
 
-> **トークンを未登録でもサービスは起動します**(ユニットの `LoadCredentialEncrypted` に
-> `-` 接頭辞を付けているため)。ただし `gitea.enabled: true` の場合は Gitea 同期時に
-> トークンが無い旨のエラーになります。Gitea を使わない場合は `gitea.enabled: false` にしてください。
+```yaml
+gitea:
+  enabled: true
+  url: "http://gitea.example.internal:3000"
+  token_credential: "gitea_token"
+```
 
-Gitea 側のトークン権限は対象リポジトリの `issue` 読み書きのみを推奨します。
+```bash
+sudo systemctl restart ai-task-bridge
+sudo systemctl status ai-task-bridge
+```
+
+### オプションと管理
+
+| コマンド | 内容 |
+|---|---|
+| `gitea token set` | トークンを暗号化して登録(入力は非表示) |
+| `gitea token set --no-tpm2` | TPM2 が使えない環境向け(host 鍵で暗号化) |
+| `gitea token set --file PATH` | ファイルからトークンを読む(非対話・自動化向け) |
+| `gitea token set --credential NAME` | Credential 名を変更する(既定 `gitea_token`) |
+| `gitea token check` | 復号できるか、Gitea に認証できるかを確認 |
+| `gitea token remove` | 登録したトークンを削除 |
+
+> `CREDENTIALS_DIRECTORY` は systemd が自動で設定するため、手動設定は不要です。
+> `--with-key=host+tpm2` で暗号化したファイルはそのマシンでのみ復号できます。
 
 ## 5. エージェント(クライアント)の登録
 

@@ -9,15 +9,20 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/babashunsuke/ai-task-bridge/internal/app"
 	"github.com/babashunsuke/ai-task-bridge/internal/auth"
 	"github.com/babashunsuke/ai-task-bridge/internal/config"
 	"github.com/babashunsuke/ai-task-bridge/internal/database"
+	"github.com/babashunsuke/ai-task-bridge/internal/gitea"
 	"github.com/babashunsuke/ai-task-bridge/internal/model"
 	"github.com/babashunsuke/ai-task-bridge/internal/task"
 )
@@ -49,6 +54,9 @@ Commands:
   gitea ping                          Check connectivity to Gitea
   gitea status                        Show Gitea sync status
   gitea resync [--task TASK_ID]       Re-queue failed Gitea syncs
+  gitea token set [--credential NAME] Encrypt and install the Gitea token (systemd credential)
+  gitea token check                   Verify the stored token can be decrypted and used
+  gitea token remove                  Delete the stored token
   agent add --id ID --name N --role R [--projects a,b] [--types t1,t2] [--token T]
                                       Register an agent (token is generated if omitted)
   agent list                          List agents
@@ -370,11 +378,16 @@ func cmdArtifact(path string, args []string) error {
 
 func cmdGitea(path string, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: gitea ping|status|resync")
+		return fmt.Errorf("usage: gitea ping|status|resync|token")
 	}
 	cfg, err := config.Load(path)
 	if err != nil {
 		return err
+	}
+	// `gitea token ...` manages the credential itself, so it works even when
+	// gitea.enabled is false (you may want to store the token first).
+	if args[0] == "token" {
+		return cmdGiteaToken(cfg, args[1:])
 	}
 	if !cfg.Gitea.Enabled {
 		return fmt.Errorf("Gitea integration is disabled (gitea.enabled=false)")
@@ -637,6 +650,214 @@ func cmdCleanup(path string, args []string) error {
 	return nil
 }
 
+// cmdGiteaToken manages the Gitea token stored as a systemd credential.
+//
+// The token is never written to the configuration file. It is encrypted with
+// `systemd-creds encrypt` and installed under /etc/credstore.encrypted/, which
+// the unit references through LoadCredentialEncrypted.
+func cmdGiteaToken(cfg *config.Config, args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: gitea token set|check|remove")
+	}
+	name := cfg.Gitea.TokenCredential
+	if name == "" {
+		name = "gitea_token"
+	}
+	dir := credentialDir()
+
+	switch args[0] {
+	case "set":
+		fs := flag.NewFlagSet("gitea token set", flag.ContinueOnError)
+		cred := fs.String("credential", name, "credential name used by the systemd unit")
+		noTPM := fs.Bool("no-tpm2", false, "encrypt with the host key only (no TPM2)")
+		tokenFile := fs.String("file", "", "read the token from this file instead of prompting")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if err := requireRoot(); err != nil {
+			return err
+		}
+		tok, err := readToken(*tokenFile)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(tok) == "" {
+			return fmt.Errorf("the token is empty")
+		}
+		withKey := "host+tpm2"
+		if *noTPM {
+			withKey = "host"
+		}
+		if err := ensureSystemdCreds(); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		dest := filepath.Join(dir, *cred)
+		cmd := exec.Command("systemd-creds", "encrypt",
+			"--name="+*cred, "--with-key="+withKey, "/dev/stdin", dest)
+		cmd.Stdin = strings.NewReader(tok)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("systemd-creds encrypt failed: %w", err)
+		}
+		if err := os.Chmod(dest, 0o600); err != nil {
+			return err
+		}
+		fmt.Printf("Stored the Gitea token as an encrypted credential.\n")
+		fmt.Printf("  file:       %s\n", dest)
+		fmt.Printf("  encryption: %s\n", withKey)
+		fmt.Printf("\nNext steps:\n")
+		fmt.Printf("  1. Set the same name in the config if it differs:\n")
+		fmt.Printf("       gitea.token_credential: %q\n", *cred)
+		fmt.Printf("  2. Make sure the unit references it:\n")
+		fmt.Printf("       LoadCredentialEncrypted=-%s:%s\n", *cred, dest)
+		fmt.Printf("  3. Restart and verify:\n")
+		fmt.Printf("       sudo systemctl restart ai-task-bridge\n")
+		fmt.Printf("       sudo ai-task-bridge-cli gitea token check\n")
+		return nil
+
+	case "check":
+		if err := requireRoot(); err != nil {
+			return err
+		}
+		dest := filepath.Join(dir, name)
+		if _, err := os.Stat(dest); err != nil {
+			return fmt.Errorf("credential not found: %s (run 'gitea token set')", dest)
+		}
+		// Decrypt via systemd-creds (works both with TPM2 and host keys).
+		dec := exec.Command("systemd-creds", "decrypt", "--name="+name, dest, "-")
+		dec.Stderr = os.Stderr
+		out, err := dec.Output()
+		if err != nil {
+			return fmt.Errorf("cannot decrypt %s: %w", dest, err)
+		}
+		tok := strings.TrimSpace(string(out))
+		if tok == "" {
+			return fmt.Errorf("the decrypted token is empty")
+		}
+		fmt.Printf("OK: decrypted %s (length %d)\n", dest, len(tok))
+		if cfg.Gitea.URL == "" {
+			fmt.Printf("gitea.url is not configured; skipping the connectivity test.\n")
+			return nil
+		}
+		// Use the decrypted token directly (not via systemd) for the API check.
+		client := gitea.NewClient(cfg.Gitea.URL, tok, 15*time.Second)
+		if err := client.Ping(context.Background()); err != nil {
+			return fmt.Errorf("decryption succeeded but Gitea rejected the token: %w", err)
+		}
+		fmt.Printf("OK: authenticated to %s\n", cfg.Gitea.URL)
+		return nil
+
+	case "remove":
+		if err := requireRoot(); err != nil {
+			return err
+		}
+		dest := filepath.Join(dir, name)
+		if err := os.Remove(dest); err != nil {
+			if os.IsNotExist(err) {
+				fmt.Printf("nothing to remove (%s does not exist)\n", dest)
+				return nil
+			}
+			return err
+		}
+		fmt.Printf("Removed %s\n", dest)
+		return nil
+	}
+	return fmt.Errorf("usage: gitea token set|check|remove")
+}
+
+// credentialDir returns the directory holding encrypted credentials.
+func credentialDir() string {
+	if d := os.Getenv("CREDSTORE_DIR"); d != "" {
+		return d
+	}
+	return "/etc/credstore.encrypted"
+}
+
+// requireRoot makes sure we can write to the credstore.
+func requireRoot() error {
+	if os.Geteuid() != 0 {
+		return fmt.Errorf("this command must run as root (use sudo)")
+	}
+	return nil
+}
+
+// ensureSystemdCreds verifies that systemd-creds is available.
+func ensureSystemdCreds() error {
+	if _, err := exec.LookPath("systemd-creds"); err != nil {
+		return fmt.Errorf("systemd-creds not found; install systemd (v250+) or use --no-tpm2 on a supported host")
+	}
+	return nil
+}
+
+// isTerminal reports whether f is a terminal.
+func isTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return info.Mode()&os.ModeCharDevice != 0
+}
+
+// readPassword reads a line from fd with echo disabled, restoring the terminal afterwards.
+func readPassword(fd int) (string, error) {
+	var oldState syscall.Termios
+	if _, _, errno := syscall.Syscall6(syscall.SYS_IOCTL, uintptr(fd),
+		ioctlGetTermios, uintptr(unsafe.Pointer(&oldState)), 0, 0, 0); errno != 0 {
+		return "", errno
+	}
+	newState := oldState
+	newState.Lflag &^= syscall.ECHO
+	newState.Lflag |= syscall.ICANON | syscall.ISIG
+	newState.Iflag |= syscall.ICRNL
+	if _, _, errno := syscall.Syscall6(syscall.SYS_IOCTL, uintptr(fd),
+		ioctlSetTermios, uintptr(unsafe.Pointer(&newState)), 0, 0, 0); errno != 0 {
+		return "", errno
+	}
+	defer syscall.Syscall6(syscall.SYS_IOCTL, uintptr(fd),
+		ioctlSetTermios, uintptr(unsafe.Pointer(&oldState)), 0, 0, 0)
+
+	var buf [1]byte
+	var out []byte
+	for {
+		n, err := syscall.Read(fd, buf[:])
+		if n <= 0 || err != nil {
+			return string(out), err
+		}
+		if buf[0] == '\n' || buf[0] == '\r' {
+			return string(out), nil
+		}
+		out = append(out, buf[0])
+	}
+}
+
+// readToken reads the token from a file, or prompts for it without echo.
+func readToken(file string) (string, error) {
+	if file != "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	if !isTerminal(os.Stdin) {
+		b, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	fmt.Fprint(os.Stderr, "Gitea token (input is hidden): ")
+	tok, err := readPassword(int(os.Stdin.Fd()))
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(tok), nil
+}
+
 func printJSON(v any) {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
@@ -653,3 +874,9 @@ func truncate(s string, n int) string {
 	}
 	return string(r[:n]) + "..."
 }
+
+// ioctlGetTermios and ioctlSetTermios are the Linux ioctl numbers for termios.
+const (
+	ioctlGetTermios = 0x5401 // TCGETS
+	ioctlSetTermios = 0x5402 // TCSETS
+)
