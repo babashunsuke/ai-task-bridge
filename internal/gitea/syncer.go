@@ -14,7 +14,7 @@ import (
 
 // ProjectResolver はプロジェクトキーから Gitea リポジトリを解決します。
 type ProjectResolver interface {
-	GiteaTarget(project string) (owner, repo string, ok bool)
+	GiteaTarget(project, taskType string) (owner, repo string, ok bool)
 }
 
 // Syncer は Gitea 同期アウトボックスを処理します。
@@ -93,7 +93,7 @@ func (s *Syncer) target(t *model.Task) (owner, repo string, ok bool) {
 		return t.GiteaOwner, t.GiteaRepo, true
 	}
 	if s.resolver != nil {
-		return s.resolver.GiteaTarget(t.Project)
+		return s.resolver.GiteaTarget(t.Project, t.TaskType)
 	}
 	return "", "", false
 }

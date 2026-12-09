@@ -155,13 +155,19 @@ type projectResolver struct {
 	cfg *config.Config
 }
 
-// GiteaTarget はプロジェクトの Gitea リポジトリを返します。
-func (r projectResolver) GiteaTarget(project string) (string, string, bool) {
+// GiteaTarget はプロジェクトと作業種別から Gitea リポジトリを解決します。
+// 作業種別に一致する repositories[].task_types があればそれを、
+// 無ければ primary を使います。
+func (r projectResolver) GiteaTarget(project, taskType string) (string, string, bool) {
 	p, ok := r.cfg.Project(project)
-	if !ok || p.GiteaOwner == "" || p.GiteaRepo == "" {
+	if !ok {
 		return "", "", false
 	}
-	return p.GiteaOwner, p.GiteaRepo, true
+	repo, ok := p.RepositoryForTaskType(taskType)
+	if !ok {
+		return "", "", false
+	}
+	return repo.Owner, repo.Repo, true
 }
 
 // auditSink は監査ログを DB に記録します。

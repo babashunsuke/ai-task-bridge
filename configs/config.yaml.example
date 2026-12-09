@@ -50,57 +50,67 @@ gitea:
 # [必須] プロジェクト定義(1件以上)
 #
 #   "project" は AI Task Bridge 内部の概念で、Gitea には存在しません。
-#   Gitea のリポジトリとは次のように対応します:
+#   1つのプロジェクト(製品)は複数のリポジトリを持てます。
 #
-#     AI Task Bridge 内部                     Gitea
-#     ───────────────────────                 ─────────────────────────────
-#     project (key)  ← 内部の識別子            (存在しない)
-#       ├─ gitea_owner ───────────────────→   owner
-#       └─ gitea_repo  ───────────────────→   repo
-#                                            = owner/repo (リポジトリ)
+#     projects[]
+#       ├─ key          : ブリッジ内部の識別子(submit_task の project 引数)
+#       └─ repositories : この製品がまたがる Gitea リポジトリ群
+#             ├─ primary: true のもの … Issue の既定の登録先(各プロジェクトに1つ)
+#             └─ task_types: [...] を指定すると、その作業種別はこのリポジトリへ登録
+#
+#   どのリポジトリに Issue を作るか:
+#     1) task_types に一致する作業種別があれば、そのリポジトリ
+#     2) 無ければ primary: true のリポジトリ
 #
 #   project(key) の使われ方(すべてブリッジ内部):
 #     - submit_task の project 引数
 #     - エージェントの担当範囲(認可)
 #     - 共通ストレージのディレクトリ分離: <storage.root>/<key>/TASK-xxxxxx/run-NNN/
-#     - どの Gitea リポジトリに Issue を作るかの解決
-#   Gitea API に送るのは owner / repo / number / title / body / labels のみで、
-#   project という値は送られません。Gitea を使わない運用(gitea.enabled=false)でも
-#   project は成立します。
+#     - どの Gitea リポジトリに Issue を作るかの解決(repositories[])
+#   Gitea API に送るのは owner / repo / number / title / body / labels のみ、
+#   project という値は送られません。gitea.enabled=false でも project は成立します。
 #
 #   各フィールド:
-#     key         必須。ブリッジ内部のプロジェクト識別子。タスクの project に指定する値。
-#     name        表示名(任意)。
-#     gitea_owner 必須(gitea.enabled=true の場合)。リポジトリのオーナー(組織/ユーザー)。
-#     gitea_repo  必須(gitea.enabled=true の場合)。リポジトリ名。Issue の登録先。
-#     repository  任意。対象ソースの表記(情報表示用。Issue 本文やタスク詳細に出る)。
-#     description 任意。説明。
+#     key            必須。ブリッジ内部の識別子。
+#     name           表示名(任意)。
+#     description    説明(任意)。
+#     repositories[] 1件以上。owner / repo が必須。
+#                    primary: true をちょうど1つ指定する。
+#                    task_types は任意(指定すると作業種別で振り分け)。
+#                    source は表示用の対象ソース表記(任意)。
 projects:
   - key: sample-product
     name: "Sample Product"
-    gitea_owner: example-org
-    gitea_repo: sample-product
-    repository: "example-org/sample-product"
+    description: "本体・ドライバ・ツールの3リポジトリにまたがる製品の例"
+    repositories:
+      - owner: example-org
+        repo: sample-product
+        primary: true
+        source: "example-org/sample-product"
+      - owner: example-org
+        repo: sample-driver
+        task_types: ["unit-test", "code-analysis"]
+        source: "example-org/sample-driver"
+      - owner: example-org
+        repo: sample-tools
+        task_types: ["documentation", "technical-research"]
+        source: "example-org/sample-tools"
+
   - key: sample-service-a
     name: "Sample Service A"
-    gitea_owner: example-org
-    gitea_repo: sample-service-a
-    repository: "example-org/sample-service-a"
-  - key: sample-service-b
-    name: "Sample Service B"
-    gitea_owner: example-org
-    gitea_repo: sample-service-b
-    repository: "example-org/sample-service-b"
-  - key: sample-infrastructure
-    name: "Sample Infrastructure"
-    gitea_owner: example-org
-    gitea_repo: sample-infrastructure
-    repository: "example-org/sample-infrastructure"
+    repositories:
+      - owner: example-org
+        repo: sample-service-a
+        primary: true
+        source: "example-org/sample-service-a"
+
   - key: development-tools
     name: "Development Tools"
-    gitea_owner: example-org
-    gitea_repo: development-tools
-    repository: "example-org/development-tools"
+    repositories:
+      - owner: example-org
+        repo: development-tools
+        primary: true
+        source: "example-org/development-tools"
 
 # [任意] リースと同時実行の制御(すべて既定値あり)
 lease:

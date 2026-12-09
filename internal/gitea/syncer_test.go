@@ -27,6 +27,7 @@ type mockGitea struct {
 	failNext     int  // 次の N 回の POST を失敗させる
 	failAll      bool // 全リクエスト失敗
 	issueCreates int
+	byRepo       map[string][]int // repo 名 -> 作成された Issue 番号
 }
 
 type mockIssue struct {
@@ -37,7 +38,7 @@ type mockIssue struct {
 }
 
 func newMock() *mockGitea {
-	return &mockGitea{issues: map[int]*mockIssue{}, comments: map[int][]string{}, labels: map[int][]string{}, nextNum: 1}
+	return &mockGitea{issues: map[int]*mockIssue{}, comments: map[int][]string{}, labels: map[int][]string{}, byRepo: map[string][]int{}, nextNum: 1}
 }
 
 func (m *mockGitea) handler() http.Handler {
@@ -94,6 +95,7 @@ func (m *mockGitea) handler() http.Handler {
 			m.issues[is.Number] = is
 			m.nextNum++
 			m.issueCreates++
+			m.byRepo[parts[1]] = append(m.byRepo[parts[1]], is.Number)
 			writeJSON(w, 201, is)
 		case len(parts) == 4 && parts[2] == "issues" && r.Method == http.MethodGet:
 			n := atoi(parts[3])
@@ -156,7 +158,7 @@ func atoi(s string) int {
 
 type testResolver struct{ owner, repo string }
 
-func (r testResolver) GiteaTarget(project string) (string, string, bool) {
+func (r testResolver) GiteaTarget(project, taskType string) (string, string, bool) {
 	return r.owner, r.repo, true
 }
 
@@ -415,5 +417,71 @@ func TestIssueLabels(t *testing.T) {
 		if !found {
 			t.Fatalf("ラベル %q が含まれていません: %v", w, labels)
 		}
+	}
+}
+
+// typeResolver は作業種別ごとにリポジトリを返すテスト用リゾルバです。
+type typeResolver struct{}
+
+func (typeResolver) GiteaTarget(project, taskType string) (string, string, bool) {
+	switch taskType {
+	case "unit-test":
+		return "example-org", "sample-driver", true
+	default:
+		return "example-org", "sample-product", true
+	}
+}
+
+// TestIssueTargetFollowsTaskType は作業種別に応じて Issue の登録先リポジトリが
+// 切り替わることを確認します。
+func TestIssueTargetFollowsTaskType(t *testing.T) {
+	dir := t.TempDir()
+	db, err := database.Open(context.Background(), filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m := newMock()
+	srv := httptest.NewServer(m.handler())
+	defer srv.Close()
+	client := gitea.NewClient(srv.URL, "dummy", 5*time.Second)
+	syncer := gitea.NewSyncer(db.SQL(), client, typeResolver{}, gitea.SyncerOptions{
+		MaxAttempts: 3, InitialBackoff: time.Millisecond, MaxBackoff: time.Millisecond,
+	})
+	ctx := context.Background()
+
+	for _, tt := range []struct{ id, taskType string }{
+		{"TASK-000101", "bug-reproduction"},
+		{"TASK-000102", "unit-test"},
+	} {
+		tk := buildTask(tt.id)
+		tk.TaskType = tt.taskType
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		if _, err := db.SQL().Exec(`INSERT INTO tasks (schema_version, task_id, project, task_type,
+			title, description, priority, status, requester, source_json, related_items_json,
+			repository, git_ref, git_commit, requested_actions_json, constraints_json,
+			acceptance_criteria_json, attempt, progress, progress_note, block_reason, fail_reason,
+			gitea_owner, gitea_repo, created_at, updated_at)
+			VALUES (1,?,'sample-product',?,?,'d','high','queued','ado-agent','{}','[]','','','','[]','{}','[]',
+			0,0,'','','','','',?,?)`, tt.id, tt.taskType, tk.Title, now, now); err != nil {
+			t.Fatal(err)
+		}
+		// GiteaOwner/Repo を空にして resolver 経由で解決させる
+		tk.GiteaOwner, tk.GiteaRepo = "", ""
+		if err := syncer.EnqueueTaskCreated(ctx, tk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if done, failed, err := syncer.ProcessPending(ctx, 10); err != nil || done != 2 || failed != 0 {
+		t.Fatalf("同期に失敗しました: done=%d failed=%d err=%v", done, failed, err)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.byRepo["sample-product"]) != 1 {
+		t.Fatalf("bug-reproduction の Issue が sample-product に作られていません: %v", m.byRepo)
+	}
+	if len(m.byRepo["sample-driver"]) != 1 {
+		t.Fatalf("unit-test の Issue が sample-driver に作られていません: %v", m.byRepo)
 	}
 }

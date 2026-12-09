@@ -61,7 +61,10 @@ database: { path: "/tmp/atb/bridge.db" }
 storage: { root: "/tmp/atb/exchange" }
 gitea: { enabled: false }
 projects:
-  - { key: sample-product, name: "Sample Product", gitea_owner: example-org, gitea_repo: sample-product }
+  - key: sample-product
+    name: "Sample Product"
+    repositories:
+      - { owner: example-org, repo: sample-product, primary: true }
 log: { level: info, format: text }
 EOF
 

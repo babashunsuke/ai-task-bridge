@@ -57,13 +57,53 @@ type GiteaConfig struct {
 	TimeoutSeconds      int    `yaml:"timeout_seconds"`
 }
 
+// ProjectConfig は「製品のまとまり」です。1つのプロジェクトは複数の
+// リポジトリを持てます(Gitea の Issue 登録先)。
 type ProjectConfig struct {
-	Key         string `yaml:"key"`
-	Name        string `yaml:"name"`
-	GiteaOwner  string `yaml:"gitea_owner"`
-	GiteaRepo   string `yaml:"gitea_repo"`
-	Repository  string `yaml:"repository"`
-	Description string `yaml:"description"`
+	Key          string             `yaml:"key"`
+	Name         string             `yaml:"name"`
+	Description  string             `yaml:"description"`
+	Repositories []RepositoryConfig `yaml:"repositories"`
+}
+
+// RepositoryConfig は Gitea のリポジトリ1つを表します。
+type RepositoryConfig struct {
+	// Owner/Repo は Gitea のリポジトリを指定します(例: example-org / sample-product)。
+	Owner string `yaml:"owner"`
+	Repo  string `yaml:"repo"`
+	// Primary は Issue の既定の登録先です。各プロジェクトに1つだけ指定します。
+	Primary bool `yaml:"primary"`
+	// TaskTypes を指定すると、その作業種別のタスクはこのリポジトリに登録されます。
+	// 未指定のリポジトリは primary 指定時のみ既定先として使われます。
+	TaskTypes []string `yaml:"task_types"`
+	// Source は対象ソースの表記(表示用)。
+	Source string `yaml:"source"`
+}
+
+// FullName は Gitea の "owner/repo" 表記を返します。
+func (r RepositoryConfig) FullName() string {
+	if r.Owner == "" || r.Repo == "" {
+		return ""
+	}
+	return r.Owner + "/" + r.Repo
+}
+
+// RepositoryForTaskType は作業種別に該当するリポジトリを返します。
+// 該当が無ければ primary を返します。
+func (p ProjectConfig) RepositoryForTaskType(taskType string) (RepositoryConfig, bool) {
+	for _, r := range p.Repositories {
+		for _, tt := range r.TaskTypes {
+			if tt == taskType {
+				return r, true
+			}
+		}
+	}
+	for _, r := range p.Repositories {
+		if r.Primary {
+			return r, true
+		}
+	}
+	return RepositoryConfig{}, false
 }
 
 type LeaseConfig struct {
@@ -300,8 +340,27 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Errorf("projects のキーが重複しています: %s", p.Key))
 		}
 		seen[p.Key] = true
-		if c.Gitea.Enabled && (p.GiteaOwner == "" || p.GiteaRepo == "") {
-			errs = append(errs, fmt.Errorf("project %s: gitea_owner/gitea_repo は必須です", p.Key))
+		if len(p.Repositories) == 0 && c.Gitea.Enabled {
+			errs = append(errs, fmt.Errorf("project %s: repositories を1件以上指定してください", p.Key))
+		}
+		primaries := 0
+		repoSeen := map[string]bool{}
+		for i, r := range p.Repositories {
+			if r.Owner == "" || r.Repo == "" {
+				errs = append(errs, fmt.Errorf("project %s: repositories[%d] に owner と repo が必要です", p.Key, i))
+				continue
+			}
+			if repoSeen[r.FullName()] {
+				errs = append(errs, fmt.Errorf("project %s: repositories が重複しています: %s", p.Key, r.FullName()))
+			}
+			repoSeen[r.FullName()] = true
+			if r.Primary {
+				primaries++
+			}
+		}
+		if len(p.Repositories) > 0 && primaries != 1 {
+			errs = append(errs, fmt.Errorf(
+				"project %s: repositories のうち primary: true をちょうど1つ指定してください(現在 %d 個)", p.Key, primaries))
 		}
 	}
 	return errors.Join(errs...)

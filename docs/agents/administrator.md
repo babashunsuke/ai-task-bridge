@@ -55,9 +55,8 @@ sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml \
 projects:
   - key: new-product
     name: "New Product"
-    gitea_owner: example-org
-    gitea_repo: new-product
-    repository: "example-org/new-product"
+    repositories:
+      - { owner: example-org, repo: new-product, primary: true }
 ```
 
 ```bash

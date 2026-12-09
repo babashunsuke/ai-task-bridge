@@ -44,7 +44,7 @@ DB: SQLite3(WAL モード、`foreign_keys=ON`、`busy_timeout=5000ms`)
 | progress_note | TEXT | 進捗メモ |
 | block_reason / fail_reason | TEXT | 停止・失敗理由 |
 | created_at / updated_at / completed_at | TEXT | 日時 |
-| gitea_owner / gitea_repo | TEXT | 同期先 |
+| gitea_owner / gitea_repo | TEXT | 実際に Issue を作成した Gitea リポジトリ(設定 `projects[].repositories` から task_type で解決して記録) |
 | gitea_issue_number | INTEGER NULL | Issue 番号(UNIQUE(owner,repo,number)) |
 
 インデックス: status, project, task_type, assigned_agent, (gitea_owner,gitea_repo,gitea_issue_number)

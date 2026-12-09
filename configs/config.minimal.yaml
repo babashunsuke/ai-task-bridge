@@ -20,13 +20,17 @@ gitea:
   enabled: false
 
 # プロジェクトは1つ以上定義してください。
+#
 # "project"(key) は AI Task Bridge 内部の識別子で、Gitea には存在しません。
-#   key          → ブリッジ内部で使う名前(submit_task の project 引数など)
-#   gitea_owner  ┐ この2つで Gitea のリポジトリ(owner/repo)を指し、Issue の登録先になる
-#   gitea_repo   ┘
-# gitea.enabled=false の間は gitea_owner / gitea_repo を省略できます。
+# 1つのプロジェクトは複数のリポジトリ(repositories)を持てます。
+#   primary: true のリポジトリが Issue の既定の登録先です(各プロジェクトに1つ)。
+#   task_types を指定すると、その作業種別はそのリポジトリへ振り分けられます。
+#
+# gitea.enabled=false の間は repositories を省略できます。
 projects:
   - key: sample-product
     name: "Sample Product"
-    gitea_owner: example-org
-    gitea_repo: sample-product
+    repositories:
+      - owner: example-org
+        repo: sample-product
+        primary: true

@@ -53,19 +53,30 @@ ADOã¨ã¼ã¸ã§ã³ã(Azure DevOps アクセス権を持つ Wi
 ## 3.1 用語: project と Gitea リポジトリの関係
 
 `project` は **AI Task Bridge 内部の概念**であり、Gitea には存在しません。
+1つのプロジェクト(製品)は **複数の Gitea リポジトリ**を持てます。
 
-| AI Task Bridge 内部 | Gitea |
-|---|---|
-| `project`(設定 `projects[].key`) | (存在しない) |
-| `projects[].gitea_owner` | リポジトリの owner |
-| `projects[].gitea_repo` | リポジトリの repo |
+```yaml
+projects:
+  - key: sample-product          # ブリッジ内部の識別子(製品のまとまり)
+    repositories:                # この製品がまたがるリポジトリ群
+      - { owner: example-org, repo: sample-product, primary: true }
+      - { owner: example-org, repo: sample-driver, task_types: [unit-test, code-analysis] }
+      - { owner: example-org, repo: sample-tools,  task_types: [documentation] }
+```
 
-`project` の使われ方(すべてブリッジ内部):
+### Issue の登録先の決め方
+
+1. タスクの `task_type` に一致する `repositories[].task_types` があれば、そのリポジトリ
+2. 一致が無ければ `primary: true` のリポジトリ
+
+`primary` は各プロジェクトにちょうど1つ必須です(設定検証で強制)。
+
+### project の使われ方(すべてブリッジ内部)
 
 * `submit_task` / `list_tasks` などの `project` 引数
 * エージェントの担当範囲(認可: `supported_projects`)
 * 共通ストレージのディレクトリ分離 `<storage.root>/<project>/TASK-xxxxxx/run-NNN/`
-* どの Gitea リポジトリへ Issue を作るかの解決(`projects[].gitea_owner/gitea_repo`)
+* どの Gitea リポジトリへ Issue を作るかの解決(`repositories[]`)
 
 Gitea API へ送るのは `owner` / `repo` / `number` / `title` / `body` / `labels` / `state` のみで、
 `project` の値は送られません。そのため `gitea.enabled=false` でも `project` は成立し、
