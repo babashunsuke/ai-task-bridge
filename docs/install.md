@@ -99,6 +99,10 @@ sudo ./scripts/install.sh ./bin/ai-task-bridge ./bin/ai-task-bridge-cli ./config
 
 ## 3. 設定
 
+最短で動かす場合は `configs/config.minimal.yaml` を雛形にしてください(必須項目のみ)。
+全項目を確認したい場合は `configs/config.yaml.example` を参照してください
+(各セクションに `[必須]` / `[任意]` を明記しています)。
+
 `/etc/ai-task-bridge/config.yaml` を編集します。最低限:
 
 - `server.listen`: リバースプロキシ背後なら `127.0.0.1:8080`

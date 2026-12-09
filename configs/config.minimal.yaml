@@ -1,0 +1,28 @@
+# AI Task Bridge 最小構成サンプル
+#
+# 必須項目だけを書いた最短の設定です。これだけで動作します。
+# 残りの調整項目は configs/config.yaml.example を参照してください
+# (すべて既定値があるため、書かなければ既定値が使われます)。
+#
+# 配置先の例: /etc/ai-task-bridge/config.yaml
+
+server:
+  listen: "127.0.0.1:8080"            # 必須: 待ち受けアドレス
+
+database:
+  path: "/var/lib/ai-task-bridge/bridge.db"   # 必須: SQLite ファイル
+
+storage:
+  root: "/srv/ai-task-exchange"       # 必須: 成果物の保存領域(絶対パス)
+
+# Gitea 連携を無効にする場合(可視化なしで動作します)
+gitea:
+  enabled: false
+
+# プロジェクトは1つ以上定義してください。
+# gitea.enabled=false の間は gitea_owner / gitea_repo を省略できます。
+projects:
+  - key: sample-product
+    name: "Sample Product"
+    gitea_owner: example-org
+    gitea_repo: sample-product

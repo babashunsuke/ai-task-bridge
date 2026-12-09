@@ -60,6 +60,14 @@ contents:
   - src: ./docs
     dst: /usr/share/doc/ai-task-bridge/docs
     type: tree
+  - src: ./configs/config.minimal.yaml
+    dst: /usr/share/doc/ai-task-bridge/examples/config.minimal.yaml
+    file_info:
+      mode: 0644
+  - src: ./configs/config.yaml.example
+    dst: /usr/share/doc/ai-task-bridge/examples/config.yaml.example
+    file_info:
+      mode: 0644
   - src: ./deploy/caddy/Caddyfile.example
     dst: /usr/share/doc/ai-task-bridge/examples/Caddyfile.example
     file_info:

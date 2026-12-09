@@ -40,6 +40,14 @@ sudo systemctl start ai-task-bridge
 
 See `docs/install.md` for details.
 
+### Configuration
+
+Most settings are optional and have defaults — you only need `server.listen`,
+`database.path`, `storage.root`, and at least one `projects` entry.
+
+- `configs/config.minimal.yaml` — the smallest working configuration
+- `configs/config.yaml.example` — every setting, marked `[required]` / `[optional]`
+
 ## Quick start (development)
 
 ```bash

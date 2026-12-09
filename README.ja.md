@@ -39,6 +39,14 @@ sudo systemctl start ai-task-bridge
 
 詳細は `docs/install.md`。
 
+### 設定ファイル
+
+ほとんどの項目は任意(既定値あり)です。実際に書く必要があるのは
+`server.listen` / `database.path` / `storage.root` と `projects`(1件以上)だけです。
+
+- `configs/config.minimal.yaml` — 最小構成(これだけで動作)
+- `configs/config.yaml.example` — 全項目リファレンス(`[必須]` / `[任意]` を明記)
+
 ## クイックスタート(開発時)
 
 ```bash
