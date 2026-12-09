@@ -13,12 +13,14 @@ case "$1" in
     rm -rf /var/backups/ai-task-bridge || true
     rm -rf /srv/ai-task-exchange || true
     rm -f /etc/credstore.encrypted/gitea_token || true
+    # 設定は postinst が生成するため dpkg 管理外。purge 時のみ削除する。
+    rm -rf /etc/ai-task-bridge || true
     if getent passwd ai-task-bridge >/dev/null 2>&1; then
       deluser --system ai-task-bridge >/dev/null 2>&1 || true
     fi
     ;;
   remove)
-    # remove 時はデータを残す(設定ファイルは dpkg が conffile として処理)
+    # remove 時はデータも設定も残す(再インストール時に引き継げるように)
     :
     ;;
 esac

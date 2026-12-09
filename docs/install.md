@@ -55,7 +55,7 @@ sudo apt install ./ai-task-bridge_0.1.0_amd64.deb
 | パス | 内容 | 種別 |
 |---|---|---|
 | `/usr/bin/ai-task-bridge`, `/usr/bin/ai-task-bridge-cli` | 実行ファイル(静的リンク) | |
-| `/etc/ai-task-bridge/config.yaml` | 設定サンプル | **conffile**(編集が保持される) |
+| `/etc/ai-task-bridge/config.yaml` | 設定ファイル | **初回のみ生成**(アップグレードで上書きされない) |
 | `/lib/systemd/system/ai-task-bridge.service` | systemd ユニット | |
 | `/usr/share/doc/ai-task-bridge/` | README・設計/運用ドキュメント・Caddy 例・ライセンス | |
 | `/var/lib/ai-task-bridge`, `/srv/ai-task-exchange`, `/var/backups/ai-task-bridge` | ランタイム dir(所有者 `ai-task-bridge`) | |
@@ -72,7 +72,7 @@ sudo systemctl status ai-task-bridge
 アンインストール:
 
 ```bash
-sudo apt remove ai-task-bridge    # データ・設定は保持(設定は conffile として残る)
+sudo apt remove ai-task-bridge    # データ・設定は保持
 sudo apt purge ai-task-bridge     # データ・ユーザー・設定も削除
 ```
 
@@ -80,6 +80,32 @@ sudo apt purge ai-task-bridge     # データ・ユーザー・設定も削除
 > `/var/lib/ai-task-bridge`, `/srv/ai-task-exchange`, `/var/backups/ai-task-bridge`,
 > `/etc/credstore.encrypted/gitea_token` と専用ユーザーを削除します。
 > 成果物 `/srv/ai-task-exchange` は作業結果を含むため、purge 前に必ずバックアップしてください。
+
+#### 設定ファイルの扱い(重要)
+
+`/etc/ai-task-bridge/config.yaml` は dpkg の conffile ではなく、`postinst` が
+**存在しないときだけ**テンプレートから生成します。したがって:
+
+- **アップグレードで設定が勝手に書き換わることはありません**
+- 新バージョンの既定値は `/usr/share/doc/ai-task-bridge/examples/config.yaml.example` に置かれます
+- 既存設定とテンプレートに差がある場合、`postinst` がインストール時に次のように通知します
+
+```
+ai-task-bridge: 設定ファイルは既存のものを保持しています(上書きしていません): /etc/ai-task-bridge/config.yaml
+ai-task-bridge: このバージョンの既定値を含むテンプレート: /usr/share/doc/ai-task-bridge/examples/config.yaml.example
+ai-task-bridge: 差分の確認例: diff -u ... 
+```
+
+既定値の変更を取り込みたい場合は手動で反映してください。
+
+```bash
+diff -u /etc/ai-task-bridge/config.yaml \
+        /usr/share/doc/ai-task-bridge/examples/config.yaml.example
+sudo cp /usr/share/doc/ai-task-bridge/examples/config.yaml.example \
+        /etc/ai-task-bridge/config.yaml.new   # 確認してから置き換える
+```
+
+`apt purge` 時のみ設定も削除されます(`apt remove` では残ります)。
 
 ### 2-B. インストールスクリプトからインストール
 
