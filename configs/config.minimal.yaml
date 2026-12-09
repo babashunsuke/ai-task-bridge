@@ -20,6 +20,10 @@ gitea:
   enabled: false
 
 # プロジェクトは1つ以上定義してください。
+# "project"(key) は AI Task Bridge 内部の識別子で、Gitea には存在しません。
+#   key          → ブリッジ内部で使う名前(submit_task の project 引数など)
+#   gitea_owner  ┐ この2つで Gitea のリポジトリ(owner/repo)を指し、Issue の登録先になる
+#   gitea_repo   ┘
 # gitea.enabled=false の間は gitea_owner / gitea_repo を省略できます。
 projects:
   - key: sample-product

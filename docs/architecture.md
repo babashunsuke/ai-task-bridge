@@ -50,6 +50,27 @@ ADOã¨ã¼ã¸ã§ã³ã(Azure DevOps アクセス権を持つ Wi
 **重要**: MCP 層はハンドラを薄く保ち、すべての状態変更を `internal/task` 経由にする。
 `internal/task` は MCP に依存しないため CLI からも同じロジックを呼ぶ。
 
+## 3.1 用語: project と Gitea リポジトリの関係
+
+`project` は **AI Task Bridge 内部の概念**であり、Gitea には存在しません。
+
+| AI Task Bridge 内部 | Gitea |
+|---|---|
+| `project`(設定 `projects[].key`) | (存在しない) |
+| `projects[].gitea_owner` | リポジトリの owner |
+| `projects[].gitea_repo` | リポジトリの repo |
+
+`project` の使われ方(すべてブリッジ内部):
+
+* `submit_task` / `list_tasks` などの `project` 引数
+* エージェントの担当範囲(認可: `supported_projects`)
+* 共通ストレージのディレクトリ分離 `<storage.root>/<project>/TASK-xxxxxx/run-NNN/`
+* どの Gitea リポジトリへ Issue を作るかの解決(`projects[].gitea_owner/gitea_repo`)
+
+Gitea API へ送るのは `owner` / `repo` / `number` / `title` / `body` / `labels` / `state` のみで、
+`project` の値は送られません。そのため `gitea.enabled=false` でも `project` は成立し、
+将来 Gitea 以外のチケット管理サービスへ切り替えても同じ `project` 概念を使えます。
+
 ## 4. SQLite を正本とする原則
 
 * タスク状態・リース・試行・結果・コメント・監査履歴はすべて SQLite が正本

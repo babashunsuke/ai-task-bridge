@@ -48,7 +48,33 @@ gitea:
   timeout_seconds: 15
 
 # [必須] プロジェクト定義(1件以上)
-#   key は必須。gitea.enabled=true の場合は gitea_owner / gitea_repo も必須。
+#
+#   "project" は AI Task Bridge 内部の概念で、Gitea には存在しません。
+#   Gitea のリポジトリとは次のように対応します:
+#
+#     AI Task Bridge 内部                     Gitea
+#     ───────────────────────                 ─────────────────────────────
+#     project (key)  ← 内部の識別子            (存在しない)
+#       ├─ gitea_owner ───────────────────→   owner
+#       └─ gitea_repo  ───────────────────→   repo
+#                                            = owner/repo (リポジトリ)
+#
+#   project(key) の使われ方(すべてブリッジ内部):
+#     - submit_task の project 引数
+#     - エージェントの担当範囲(認可)
+#     - 共通ストレージのディレクトリ分離: <storage.root>/<key>/TASK-xxxxxx/run-NNN/
+#     - どの Gitea リポジトリに Issue を作るかの解決
+#   Gitea API に送るのは owner / repo / number / title / body / labels のみで、
+#   project という値は送られません。Gitea を使わない運用(gitea.enabled=false)でも
+#   project は成立します。
+#
+#   各フィールド:
+#     key         必須。ブリッジ内部のプロジェクト識別子。タスクの project に指定する値。
+#     name        表示名(任意)。
+#     gitea_owner 必須(gitea.enabled=true の場合)。リポジトリのオーナー(組織/ユーザー)。
+#     gitea_repo  必須(gitea.enabled=true の場合)。リポジトリ名。Issue の登録先。
+#     repository  任意。対象ソースの表記(情報表示用。Issue 本文やタスク詳細に出る)。
+#     description 任意。説明。
 projects:
   - key: sample-product
     name: "Sample Product"
