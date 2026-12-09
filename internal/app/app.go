@@ -13,6 +13,7 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/config"
 	"github.com/babashunsuke/ai-task-bridge/internal/database"
 	"github.com/babashunsuke/ai-task-bridge/internal/gitea"
+	"github.com/babashunsuke/ai-task-bridge/internal/scheduler"
 	"github.com/babashunsuke/ai-task-bridge/internal/storage"
 	"github.com/babashunsuke/ai-task-bridge/internal/task"
 )
@@ -88,7 +89,12 @@ func Build(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, 
 	if err != nil {
 		return nil, err
 	}
-	fs, err := storage.New(cfg.Storage.Root, cfg.Storage.MaxFileBytes, cfg.Storage.MaxTotalBytes)
+	fs, err := storage.New(storage.Options{
+		Root:           cfg.Storage.Root,
+		MaxFileBytes:   cfg.Storage.MaxFileBytes,
+		MaxUploadBytes: cfg.Storage.MaxUploadBytes,
+		MaxTotalBytes:  cfg.Storage.MaxTotalBytes,
+	})
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -134,6 +140,7 @@ func Build(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, 
 		Notifier:      syncer,
 		ObjectStore:   fs,
 		Artifacts:     fs,
+		StorageRoot:   fs.Root(),
 		Audit:         &auditSink{db: db, logger: logger},
 	})
 
@@ -184,6 +191,29 @@ func (s *auditSink) Record(ctx context.Context, ev task.AuditEvent) {
 	}
 	s.logger.Info("audit", "action", ev.Action, "actor", ev.Actor, "task_id", ev.TaskID,
 		"result", ev.Result)
+}
+
+// CleanupAdapter は task.Store のクリーンアップを scheduler から使えるようにします。
+type CleanupAdapter struct {
+	Store *task.Store
+}
+
+// ApplyCleanup は scheduler.Cleaner を実装します。
+func (c CleanupAdapter) ApplyCleanup(ctx context.Context, p scheduler.CleanupParams) (scheduler.CleanupPlanInfo, error) {
+	plan, res, err := c.Store.ApplyCleanup(ctx, task.CleanupParams{
+		OlderThanDays:      p.OlderThanDays,
+		AuditOlderThanDays: p.AuditOlderThanDays,
+	})
+	if err != nil {
+		return scheduler.CleanupPlanInfo{}, err
+	}
+	return scheduler.CleanupPlanInfo{
+		TaskCount:      plan.TaskCount,
+		ArtifactCount:  res.DeletedArtifacts,
+		FreedBytes:     res.FreedBytes,
+		DeletedAudit:   res.DeletedAuditLogs,
+		FailedArtifact: res.FailedArtifacts,
+	}, nil
 }
 
 // StatusSummary はサーバ状態の概要です。

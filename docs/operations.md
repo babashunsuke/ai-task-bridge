@@ -74,7 +74,42 @@ sudo rsync -a --delete /srv/ai-task-exchange/ /backup/ai-task-exchange/
 30 3 * * * root rsync -a --delete /srv/ai-task-exchange/ /backup/ai-task-exchange/
 ```
 
-保持期間は `retention.*` を参考に別途管理してください。
+### 成果物の掃除(保持期間)
+
+`/srv/ai-task-exchange` は放置すると増え続けます。`cleanup` で整理します。
+
+```bash
+# 1. まず対象を確認(削除はしない)
+sudo ai-task-bridge-cli --config $CONF cleanup
+
+# 2. 実行
+sudo ai-task-bridge-cli --config $CONF cleanup --apply
+
+# 日数・監査ログ保持を一時的に変える
+sudo ai-task-bridge-cli --config $CONF cleanup --days 180 --audit-days 365 --apply
+```
+
+**削除されるもの**:完了かつ元システムへ反映済みの古いタスクの、成果物の実ファイルと
+メタデータ(`category: input` は除外)。
+
+**残るもの**:タスク・結果・コメント・監査ログ(監査ログのみ `audit_days` で別管理)。
+
+**絶対に削除されないもの**:
+- 進行中・待機中・停止中のタスク
+- 完了でも**未レビュー(pending)/ 修正依頼中(revision-requested)** の結果を持つタスク
+- 完了でも**元システムへ未反映**(`acknowledge_result` 未実施)のタスク
+
+自動実行を有効にする場合は設定で:
+
+```yaml
+retention:
+  enabled: true
+  run_at: "03:00"
+  completed_task_days: 365
+  audit_days: 365
+```
+
+`enabled: false`(既定)なら自動削除は行われません。誤削除が怖い場合は手動運用を推奨します。
 
 ## 6. リストア
 

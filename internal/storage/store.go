@@ -31,20 +31,37 @@ var (
 
 // Store は共通ストレージ実装です。
 type Store struct {
-	root          string
-	maxFileBytes  int64
-	maxTotalBytes int64
+	root         string
+	maxFileBytes int64
+	// maxUploadBytes は MCP 経由(upload_artifact)で受け付ける上限です。
+	// 0 の場合は maxFileBytes と同じ扱いになります。
+	maxUploadBytes int64
+	maxTotalBytes  int64
+}
+
+// Options はストレージの設定です。
+type Options struct {
+	Root           string
+	MaxFileBytes   int64
+	MaxUploadBytes int64
+	MaxTotalBytes  int64
 }
 
 // New はストレージを生成します。root はあらかじめ作成します。
-func New(root string, maxFileBytes, maxTotalBytes int64) (*Store, error) {
+func New(opt Options) (*Store, error) {
+	root := opt.Root
 	if !filepath.IsAbs(root) {
 		return nil, fmt.Errorf("storage root は絶対パスである必要があります: %s", root)
 	}
 	if err := os.MkdirAll(root, 0o750); err != nil {
 		return nil, fmt.Errorf("storage root を作成できません: %w", err)
 	}
-	s := &Store{root: filepath.Clean(root), maxFileBytes: maxFileBytes, maxTotalBytes: maxTotalBytes}
+	s := &Store{
+		root:           filepath.Clean(root),
+		maxFileBytes:   opt.MaxFileBytes,
+		maxUploadBytes: opt.MaxUploadBytes,
+		maxTotalBytes:  opt.MaxTotalBytes,
+	}
 	// root 自体がシンボリックリンクなら解決した実体を基準にする。
 	if resolved, err := filepath.EvalSymlinks(s.root); err == nil {
 		s.root = resolved
@@ -54,6 +71,14 @@ func New(root string, maxFileBytes, maxTotalBytes int64) (*Store, error) {
 
 // Root はストレージルートを返します。
 func (s *Store) Root() string { return s.root }
+
+// UploadLimit は MCP 経由のアップロード上限を返します。
+func (s *Store) UploadLimit() int64 {
+	if s.maxUploadBytes > 0 {
+		return s.maxUploadBytes
+	}
+	return s.maxFileBytes
+}
 
 // validateKey はプロジェクトキーやタスクIDを検証します。
 func validateKey(kind, v string) error {
@@ -156,6 +181,13 @@ func within(root, p string) bool {
 func (s *Store) WriteArtifact(project, taskID string, run int, category, filename string, data []byte) (string, string, error) {
 	if !ValidCategories[category] {
 		return "", "", bridgeerr.Invalid("category が不正です: %s", category)
+	}
+	// MCP 経由(upload_artifact)の上限。JSON で受け取るため小さく抑える。
+	if limit := s.UploadLimit(); limit > 0 && int64(len(data)) > limit {
+		return "", "", bridgeerr.New(bridgeerr.CodeFileTooLarge, false,
+			"アップロードサイズが上限を超えています(%d > %d bytes)。"+
+				"大きいファイルは共通ストレージに置き register_artifact で登録してください",
+			len(data), limit)
 	}
 	if s.maxFileBytes > 0 && int64(len(data)) > s.maxFileBytes {
 		return "", "", bridgeerr.New(bridgeerr.CodeFileTooLarge, false,

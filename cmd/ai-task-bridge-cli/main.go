@@ -54,6 +54,9 @@ const usage = `ai-task-bridge-cli - AI Task Bridge 管理ツール
   agent list                          エージェント一覧
   agent disable <agent_id>            エージェントを無効化
   backup [--out PATH]                 データベースをバックアップ
+  cleanup [--dry-run|--apply]         保持期間に基づく成果物の削除
+                                      --dry-run は対象の表示のみ(既定)
+                                      --apply   実際に削除する
 `
 
 func run(args []string) error {
@@ -109,6 +112,8 @@ func run(args []string) error {
 		return cmdAgent(*cfgPath, args[1:])
 	case "backup":
 		return cmdBackup(*cfgPath, args[1:])
+	case "cleanup":
+		return cmdCleanup(*cfgPath, args[1:])
 	default:
 		return fmt.Errorf("不明なコマンド: %s\n\n%s", cmd, usage)
 	}
@@ -543,6 +548,89 @@ func cmdBackup(path string, args []string) error {
 	fmt.Printf("バックアップを作成しました: %s (%d bytes)\n", dest, info.Size())
 	fmt.Printf("復元手順: サービス停止 → %s を %s に置換 → サービス起動\n",
 		dest, cfg.Database.Path)
+	return nil
+}
+
+// cmdCleanup は保持期間に基づくクリーンアップを行います。
+//
+// 対象は「完了 + 元システムへ反映済み + 未レビュー結果なし + 期限超過」のタスクのみです。
+func cmdCleanup(path string, args []string) error {
+	fs := flag.NewFlagSet("cleanup", flag.ContinueOnError)
+	dryRun := fs.Bool("dry-run", false, "対象を表示するだけ(削除しない)")
+	apply := fs.Bool("apply", false, "実際に削除する")
+	days := fs.Int("days", -1, "この日数より古い完了タスクを対象にする(既定: 設定値)")
+	auditDays := fs.Int("audit-days", -1, "監査ログの保持日数(既定: 設定値)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *apply && *dryRun {
+		return fmt.Errorf("--dry-run と --apply は同時に指定できません")
+	}
+
+	cfg, err := config.Load(path)
+	if err != nil {
+		return err
+	}
+	if *days < 0 {
+		*days = cfg.Retention.CompletedTaskDays
+	}
+	if *auditDays < 0 {
+		*auditDays = cfg.Retention.AuditDays
+	}
+
+	logger := app.NewLogger("error", "text", os.Stdout)
+	a, err := app.Build(context.Background(), cfg, logger)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	ctx := context.Background()
+
+	params := task.CleanupParams{OlderThanDays: *days, AuditOlderThanDays: *auditDays}
+	if !*apply {
+		plan, err := a.Store.PlanCleanup(ctx, params)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("=== クリーンアップ対象(--dry-run。何も削除していません)===\n")
+		fmt.Printf("対象条件: 完了 + 元システム反映済み + 未レビュー結果なし + %d 日超過\n", *days)
+		fmt.Printf("基準日時: %s\n\n", plan.Cutoff)
+		fmt.Printf("対象タスク:     %d 件\n", plan.TaskCount)
+		fmt.Printf("削除する成果物: %d 件 (%.1f MiB)\n", plan.ArtifactCount, float64(plan.ArtifactBytes)/(1<<20))
+		if *auditDays > 0 {
+			fmt.Printf("削除する監査ログ: %d 件(基準 %s より前)\n", plan.AuditLogs, plan.AuditCutoff)
+		}
+		if plan.SkippedPending > 0 {
+			fmt.Printf("対象外(未レビューの結果あり): %d 件\n", plan.SkippedPending)
+		}
+		if plan.TaskCount > 0 {
+			fmt.Printf("\n先頭の対象タスク:\n")
+			for i, t := range plan.Tasks {
+				if i >= 10 {
+					fmt.Printf("  ... 他 %d 件\n", plan.TaskCount-10)
+					break
+				}
+				fmt.Printf("  %-12s %-20s 成果物 %d 件, 完了 %s\n",
+					t.TaskID, t.Project, t.ArtifactCount, t.UpdatedAt)
+			}
+		}
+		fmt.Printf("\n実行する場合: ai-task-bridge-cli cleanup --apply\n")
+		fmt.Printf("(タスク・結果・コメントは残ります。削除するのは成果物の実ファイルとメタデータです)\n")
+		return nil
+	}
+
+	plan, res, err := a.Store.ApplyCleanup(ctx, params)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("クリーンアップを実行しました\n")
+	fmt.Printf("  対象タスク:       %d 件\n", plan.TaskCount)
+	fmt.Printf("  削除した成果物:   %d 件\n", res.DeletedArtifacts)
+	fmt.Printf("  解放した容量:     %.1f MiB\n", float64(res.FreedBytes)/(1<<20))
+	fmt.Printf("  削除した監査ログ: %d 件\n", res.DeletedAuditLogs)
+	if res.FailedArtifacts > 0 {
+		fmt.Printf("  失敗:             %d 件(手動で確認してください)\n", res.FailedArtifacts)
+	}
 	return nil
 }
 

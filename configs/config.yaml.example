@@ -133,11 +133,26 @@ log:
   level: "info"                     # debug/info/warn/error
   format: "json"                    # json/text
 
-# [任意] データ保存期間とバックアップ先(既定値あり)
+# [任意] データ保持と自動クリーンアップ(既定: 無効)
+#
+#   削除の対象になるのは「次のすべてを満たす」タスクだけです(安全装置):
+#     - status が completed
+#     - 元システムへの反映済み(acknowledge_result 済み)
+#     - 未レビュー(pending)や修正依頼中(revision-requested)の結果を持たない
+#     - updated_at が completed_task_days より古い
+#   進行中・未レビュー・ADO 未反映のタスクは絶対に削除しません。
+#   削除するのは成果物の実ファイルとメタデータで、タスク・結果・コメントは残ります。
+#   category: input の成果物は対象外です(再現に必要な入力のため)。
+#
+#   手動実行(事前確認できるのでこちらを推奨):
+#     ai-task-bridge-cli cleanup             # 対象の表示のみ(既定)
+#     ai-task-bridge-cli cleanup --apply     # 実際に削除
 retention:
-  task_days: 365
-  audit_days: 365
-  artifact_days: 180
+  enabled: false                    # true で日次自動実行(誤削除が怖い場合は false のまま手動)
+  run_at: "03:00"                   # 日次実行時刻(HH:MM, サーバのローカル時刻)
+  completed_task_days: 365          # 反映済みの完了タスクを何日後に掃除するか
+  audit_days: 365                   # 監査ログの保持日数(0 で削除しない)
+  # backup_dir は `ai-task-bridge-cli backup` の既定の出力先として実際に使われます。
   backup_dir: "/var/backups/ai-task-bridge"
 
 # 認証情報(クライアントの API トークン)は SQLite の agents テーブルに

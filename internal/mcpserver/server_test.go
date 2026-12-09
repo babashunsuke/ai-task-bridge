@@ -44,7 +44,7 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	fs, err := storage.New(filepath.Join(dir, "exchange"), 1<<20, 10<<20)
+	fs, err := storage.New(storage.Options{Root: filepath.Join(dir, "exchange"), MaxFileBytes: 1 << 20, MaxUploadBytes: 1 << 20, MaxTotalBytes: 10 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}

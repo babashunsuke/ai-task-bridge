@@ -23,7 +23,6 @@ type Config struct {
 	Retry     RetryConfig     `yaml:"retry"`
 	Log       LogConfig       `yaml:"log"`
 	Retention RetentionConfig `yaml:"retention"`
-	Auth      AuthConfig      `yaml:"auth"`
 	Limits    LimitsConfig    `yaml:"limits"`
 }
 
@@ -51,7 +50,6 @@ type GiteaConfig struct {
 	Enabled             bool   `yaml:"enabled"`
 	URL                 string `yaml:"url"`
 	TokenCredential     string `yaml:"token_credential"`
-	DefaultOwner        string `yaml:"default_owner"`
 	SyncIntervalSeconds int    `yaml:"sync_interval_seconds"`
 	MaxAttempts         int    `yaml:"max_attempts"`
 	TimeoutSeconds      int    `yaml:"timeout_seconds"`
@@ -122,22 +120,21 @@ type LogConfig struct {
 	Format string `yaml:"format"`
 }
 
-type RetentionConfig struct {
-	TaskDays     int    `yaml:"task_days"`
-	AuditDays    int    `yaml:"audit_days"`
-	ArtifactDays int    `yaml:"artifact_days"`
-	BackupDir    string `yaml:"backup_dir"`
-}
-
-// AuthConfig は認証情報の供給方法に関する設定です。
+// RetentionConfig はデータ保持の方針と自動クリーンアップの設定です。
 //
-// 秘密情報は設定ファイルに書かず、systemd Credentials で渡します。
-// systemd は復号した Credential を /run/credentials/<unit>/ に置き、
-// 環境変数 CREDENTIALS_DIRECTORY をそのパスに設定します(手動設定は不要)。
-// サーバは $CREDENTIALS_DIRECTORY/<credential名> を読みます。
-// systemd を使わない開発時のみ、環境変数 AI_TASK_BRIDGE_<名前(大文字)> で渡せます。
-type AuthConfig struct {
-	// (現在この構造体に設定項目はありません。将来の OAuth 等の拡張用に残しています。)
+// クリーンアップは「完了 + 元システムへ反映済み(acknowledge_result)」のタスクだけを
+// 対象にします。未レビューの結果を持つタスクや未反映のタスクは対象外です。
+type RetentionConfig struct {
+	// Enabled は自動クリーンアップを有効にします(既定: false)。
+	Enabled bool `yaml:"enabled"`
+	// RunAt は日次の実行時刻(HH:MM, サーバのローカル時刻)。
+	RunAt string `yaml:"run_at"`
+	// CompletedTaskDays は完了タスクの成果物を削除するまでの日数。
+	CompletedTaskDays int `yaml:"completed_task_days"`
+	// AuditDays は監査ログを削除するまでの日数(0 で削除しない)。
+	AuditDays int `yaml:"audit_days"`
+	// BackupDir は `ai-task-bridge-cli backup` の既定の出力先。
+	BackupDir string `yaml:"backup_dir"`
 }
 
 type LimitsConfig struct {
@@ -263,14 +260,11 @@ func (c *Config) applyDefaults() {
 	if c.Log.Format == "" {
 		c.Log.Format = "json"
 	}
-	if c.Retention.TaskDays == 0 {
-		c.Retention.TaskDays = 365
+	if c.Retention.RunAt == "" {
+		c.Retention.RunAt = "03:00"
 	}
-	if c.Retention.AuditDays == 0 {
-		c.Retention.AuditDays = 365
-	}
-	if c.Retention.ArtifactDays == 0 {
-		c.Retention.ArtifactDays = 180
+	if c.Retention.CompletedTaskDays == 0 {
+		c.Retention.CompletedTaskDays = 365
 	}
 	if c.Retention.BackupDir == "" {
 		c.Retention.BackupDir = "/var/backups/ai-task-bridge"
@@ -316,6 +310,14 @@ func (c *Config) Validate() error {
 	case "json", "text":
 	default:
 		errs = append(errs, fmt.Errorf("log.format が不正です: %q", c.Log.Format))
+	}
+	if c.Retention.Enabled {
+		if _, err := time.Parse("15:04", c.Retention.RunAt); err != nil {
+			errs = append(errs, fmt.Errorf("retention.run_at は HH:MM 形式で指定してください: %q", c.Retention.RunAt))
+		}
+		if c.Retention.CompletedTaskDays < 0 {
+			errs = append(errs, errors.New("retention.completed_task_days は 0 以上で指定してください"))
+		}
 	}
 	if c.Gitea.Enabled && c.Gitea.URL == "" {
 		errs = append(errs, errors.New("gitea.enabled=true の場合 gitea.url は必須です"))

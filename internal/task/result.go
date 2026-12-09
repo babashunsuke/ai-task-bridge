@@ -341,7 +341,13 @@ func (s *Store) AcknowledgeResult(ctx context.Context, resultID int64, note, act
 		if err != nil {
 			return err
 		}
-		return s.setStatus(ctx, tx, taskID, t.Status, model.StatusPublished, "")
+		// 反映済み日時を記録する。クリーンアップはこの値があるタスクだけを
+		// 対象にするため、未反映の証拠を消さずに済む。
+		if err := s.setStatus(ctx, tx, taskID, t.Status, model.StatusPublished,
+			"acknowledged_at = ?", fmtTime(s.now())); err != nil {
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

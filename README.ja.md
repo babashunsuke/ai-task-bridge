@@ -175,7 +175,7 @@ make deb-verify    # 生成した DEB の内容確認
 - **実際の Gitea への結合テストは未実施**(環境にトークンが無いため)。
   Gitea 連携はモックサーバによる自動テストのみ。`gitea ping` で接続確認は可能。
 - 大容量成果物の認証付き HTTP アップロード/ダウンロード(現状は共通ストレージ + `register_artifact` と SHA-256 検証)
-- retention による自動削除(設定値のみ実装。削除は手動)
+- retention による自動削除(`retention.enabled`、既定は無効)。対象は「完了 + 元システム反映済み + 未レビュー結果なし」に限定し、`cleanup --dry-run` で事前確認できます
 - OAuth / OIDC 認証(拡張点のみ。現状は Bearer トークン)
 - Webhook 通知、定期実行、タスク依存関係、サブタスク(将来拡張)
 - レート制限

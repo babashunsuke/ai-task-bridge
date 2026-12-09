@@ -18,6 +18,26 @@ type Syncer interface {
 	Enabled() bool
 }
 
+// Cleaner は保持期間に基づくクリーンアップを行います。
+type Cleaner interface {
+	ApplyCleanup(ctx context.Context, p CleanupParams) (CleanupPlanInfo, error)
+}
+
+// CleanupParams はクリーンアップ条件です。
+type CleanupParams struct {
+	OlderThanDays      int
+	AuditOlderThanDays int
+}
+
+// CleanupPlanInfo は実行前の集計です。
+type CleanupPlanInfo struct {
+	TaskCount      int
+	ArtifactCount  int
+	FreedBytes     int64
+	DeletedAudit   int64
+	FailedArtifact int
+}
+
 // Options はスケジューラ設定です。
 type Options struct {
 	LeaseReapInterval time.Duration
@@ -25,6 +45,17 @@ type Options struct {
 	Store             TaskStore
 	Syncer            Syncer
 	Logger            *slog.Logger
+	// Cleaner と Cleanup が設定されている場合、毎日 RunAt にクリーンアップを実行します。
+	Cleaner Cleaner
+	Cleanup *CleanupSchedule
+}
+
+// CleanupSchedule は日次クリーンアップの設定です。
+type CleanupSchedule struct {
+	Enabled       bool
+	RunAt         string // "HH:MM"
+	OlderThanDays int
+	AuditDays     int
 }
 
 // Scheduler は定期処理を実行します。
@@ -57,6 +88,15 @@ func (s *Scheduler) Run(ctx context.Context) {
 	s.reapLeases(ctx)
 	s.syncGitea(ctx)
 
+	// クリーンアップは日次。1分ごとに時刻を確認して実行する。
+	cleanupTicker := time.NewTicker(time.Minute)
+	defer cleanupTicker.Stop()
+	lastCleanup := ""
+	if ch := s.opt.Cleanup; ch != nil && ch.Enabled {
+		s.logger().Info("自動クリーンアップが有効です",
+			"run_at", ch.RunAt, "completed_task_days", ch.OlderThanDays, "audit_days", ch.AuditDays)
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -65,8 +105,43 @@ func (s *Scheduler) Run(ctx context.Context) {
 			s.reapLeases(ctx)
 		case <-sync.C:
 			s.syncGitea(ctx)
+		case now := <-cleanupTicker.C:
+			if ch := s.opt.Cleanup; ch != nil && ch.Enabled {
+				key := now.Format("2006-01-02") + " " + ch.RunAt
+				if now.Format("15:04") == ch.RunAt && lastCleanup != key {
+					s.runCleanup(ctx)
+					lastCleanup = key
+				}
+			}
 		}
 	}
+}
+
+func (s *Scheduler) logger() *slog.Logger {
+	if s.opt.Logger != nil {
+		return s.opt.Logger
+	}
+	return slog.Default()
+}
+
+// runCleanup は保持期間に基づく削除を実行します。
+func (s *Scheduler) runCleanup(ctx context.Context) {
+	ch := s.opt.Cleanup
+	if s.opt.Cleaner == nil || ch == nil {
+		return
+	}
+	plan, err := s.opt.Cleaner.ApplyCleanup(ctx, CleanupParams{
+		OlderThanDays:      ch.OlderThanDays,
+		AuditOlderThanDays: ch.AuditDays,
+	})
+	if err != nil {
+		s.logger().Error("クリーンアップに失敗しました", "error", err)
+		return
+	}
+	s.logger().Info("クリーンアップを実行しました",
+		"tasks", plan.TaskCount, "artifacts", plan.ArtifactCount,
+		"freed_bytes", plan.FreedBytes, "audit_logs", plan.DeletedAudit,
+		"failed_artifacts", plan.FailedArtifact)
 }
 
 func (s *Scheduler) reapLeases(ctx context.Context) {

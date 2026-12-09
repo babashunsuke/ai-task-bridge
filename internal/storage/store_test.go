@@ -11,7 +11,7 @@ import (
 
 func newStore(t *testing.T) *storage.Store {
 	t.Helper()
-	s, err := storage.New(filepath.Join(t.TempDir(), "exchange"), 1<<20, 10<<20)
+	s, err := storage.New(storage.Options{Root: filepath.Join(t.TempDir(), "exchange"), MaxFileBytes: 1 << 20, MaxUploadBytes: 1 << 20, MaxTotalBytes: 10 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestRejectPathTraversal(t *testing.T) {
 
 func TestRejectSymlinkEscape(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "exchange")
-	s, err := storage.New(root, 1<<20, 10<<20)
+	s, err := storage.New(storage.Options{Root: root, MaxFileBytes: 1 << 20, MaxUploadBytes: 1 << 20, MaxTotalBytes: 10 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestRejectSymlinkEscape(t *testing.T) {
 }
 
 func TestFileSizeLimit(t *testing.T) {
-	s, err := storage.New(t.TempDir(), 10, 0)
+	s, err := storage.New(storage.Options{Root: t.TempDir(), MaxFileBytes: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,5 +119,48 @@ func TestFileSizeLimit(t *testing.T) {
 	be := bridgeerr.As(err)
 	if be.Code != bridgeerr.CodeFileTooLarge {
 		t.Fatalf("エラーコードが想定外です: %s", be.Code)
+	}
+}
+
+// TestUploadLimitIsEnforced は MCP 経由(upload_artifact)の上限が
+// max_file_bytes より厳しく効くことを確認します。
+func TestUploadLimitIsEnforced(t *testing.T) {
+	s, err := storage.New(storage.Options{
+		Root:           t.TempDir(),
+		MaxFileBytes:   1 << 20, // 1MiB (register_artifact 用)
+		MaxUploadBytes: 16,      // MCP 経由は 16 bytes まで
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.UploadLimit(); got != 16 {
+		t.Fatalf("アップロード上限が想定外です: %d", got)
+	}
+	// 16 bytes は通る
+	if _, _, err := s.WriteArtifact("sample-product", "TASK-000001", 1, "logs", "ok.log",
+		[]byte("0123456789abcdef")); err != nil {
+		t.Fatalf("上限内のアップロードが失敗しました: %v", err)
+	}
+	// 17 bytes は拒否される
+	_, _, err = s.WriteArtifact("sample-product", "TASK-000001", 1, "logs", "big.log",
+		[]byte("0123456789abcdefg"))
+	if err == nil {
+		t.Fatal("上限超過のアップロードが受理されました")
+	}
+	be := bridgeerr.As(err)
+	if be.Code != bridgeerr.CodeFileTooLarge {
+		t.Fatalf("エラーコードが想定外です: %s", be.Code)
+	}
+}
+
+// TestUploadLimitFallsBackToMaxFile は max_upload_bytes 未設定時に
+// max_file_bytes が上限として使われることを確認します。
+func TestUploadLimitFallsBackToMaxFile(t *testing.T) {
+	s, err := storage.New(storage.Options{Root: t.TempDir(), MaxFileBytes: 32})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.UploadLimit(); got != 32 {
+		t.Fatalf("フォールバック上限が想定外です: %d", got)
 	}
 }

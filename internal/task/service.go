@@ -70,7 +70,9 @@ type Options struct {
 	ObjectStore           ObjectStore
 	Audit                 AuditSink
 	Artifacts             ArtifactSink
-	Now                   func() time.Time
+	// StorageRoot は成果物の保存領域の絶対パスです(クリーンアップで使用)。
+	StorageRoot string
+	Now         func() time.Time
 }
 
 // Store はタスク業務ロジックの実装です。

@@ -31,6 +31,8 @@ type Deps struct {
 type Limits struct {
 	DefaultPageSize int
 	MaxPageSize     int
+	// MaxRequestBodyBytes は MCP のリクエスト本文の上限です(0 なら SDK 既定)。
+	MaxRequestBodyBytes int64
 }
 
 type principalKey struct{}
@@ -67,8 +69,9 @@ func StreamableHandler(deps Deps) http.Handler {
 	srv := NewServer(deps)
 	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{
-			Logger:         deps.Logger,
-			SessionTimeout: 30 * time.Minute,
+			Logger:              deps.Logger,
+			SessionTimeout:      30 * time.Minute,
+			MaxRequestBodyBytes: deps.Limits.MaxRequestBodyBytes,
 		})
 }
 

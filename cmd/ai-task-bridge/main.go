@@ -57,8 +57,9 @@ func run() error {
 		Service:       a.Store,
 		Logger:        logger,
 		Limits: mcpserver.Limits{
-			DefaultPageSize: cfg.Limits.DefaultPageSize,
-			MaxPageSize:     cfg.Limits.MaxPageSize,
+			DefaultPageSize:     cfg.Limits.DefaultPageSize,
+			MaxPageSize:         cfg.Limits.MaxPageSize,
+			MaxRequestBodyBytes: cfg.Server.MaxBodyBytes,
 		},
 		ServerName:    "ai-task-bridge",
 		ServerVersion: version,
@@ -92,6 +93,13 @@ func run() error {
 		Store:             a.Store,
 		Syncer:            a.Syncer,
 		Logger:            logger,
+		Cleaner:           app.CleanupAdapter{Store: a.Store},
+		Cleanup: &scheduler.CleanupSchedule{
+			Enabled:       cfg.Retention.Enabled,
+			RunAt:         cfg.Retention.RunAt,
+			OlderThanDays: cfg.Retention.CompletedTaskDays,
+			AuditDays:     cfg.Retention.AuditDays,
+		},
 	})
 	go sched.Run(ctx)
 

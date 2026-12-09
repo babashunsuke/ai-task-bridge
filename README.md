@@ -178,7 +178,7 @@ make deb-verify    # inspect the generated DEB
 - **No integration test against a real Gitea instance** (no token available in the build environment).
   Gitea integration is covered only by automated tests against a mock server; `gitea ping` can verify connectivity.
 - Authenticated HTTP upload/download for large artifacts (currently shared storage + `register_artifact` with SHA-256 verification)
-- Automatic retention-based deletion (settings exist; deletion is manual)
+- Automatic retention-based deletion is available (`retention.enabled`, off by default). Only completed tasks whose results were acknowledged to the source system, with no pending/revision-requested results, are eligible. `cleanup --dry-run` previews it.
 - OAuth / OIDC authentication (extension point only; currently Bearer tokens)
 - Webhook notifications, scheduled execution, task dependencies, subtasks (future work)
 - Rate limiting
