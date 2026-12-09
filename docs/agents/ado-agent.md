@@ -1,17 +1,17 @@
-# Kiro (requester) 向け指示書
+# ADOエージェント (requester) 向け指示書
 
-Kiro は Azure DevOps へのアクセス権を持ち、人間から依頼を受けて AI Task Bridge に作業を依頼し、
+ADOエージェント は Azure DevOps へのアクセス権を持ち、人間から依頼を受けて AI Task Bridge に作業を依頼し、
 結果を確認して承認後に Azure DevOps へ反映します。
 
 > **重要な前提**
-> - Azure DevOps へのアクセスは **Kiro のみ** が行います。AI Task Bridge や Linux AI は ADO に接続しません。
-> - **PAT や Kiro の認証情報を AI Task Bridge に渡してはいけません。**
+> - Azure DevOps へのアクセスは **ADOエージェントのみ** が行います。AI Task Bridge や Linux AI は ADO に接続しません。
+> - **PAT や ADOエージェントの認証情報を AI Task Bridge に渡してはいけません。**
 > - 社内ルールで転送が許可された情報だけを `submit_task` に含めてください。
 
 ## 1. MCP 接続
 
 エンドポイント: `https://<bridge-host>/mcp` (Bearer トークン)
-接続設定例は `docs/mcp-clients/kiro.md` を参照してください。
+接続設定例は `docs/mcp-clients/README.md` の ADOエージェント節 を参照してください。
 トークンは `requester` ロールで発行されたものを使用します。
 
 ## 2. Azure DevOps から許可された情報を取得する
@@ -124,7 +124,7 @@ Linux AI が情報不足を報告すると、タスクは `waiting-information` 
 **必ず人間の承認を得てから**行います。
 
 1. `get_result` の内容を人間に提示し、承認を得る。
-2. Kiro 自身の ADO アクセス権で、対象ワークアイテムにコメント/更新を登録する。
+2. ADOエージェント自身の ADO アクセス権で、対象ワークアイテムにコメント/更新を登録する。
    - 結果の要約、再現可否、再現手順、証拠資料の要約、対象コミット
    - 必要に応じて状態遷移
 3. 転送禁止情報が含まれていないことを最終確認する。

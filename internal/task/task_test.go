@@ -53,7 +53,7 @@ func createTask(t *testing.T, s *task.Store, title, idem string) *model.Task {
 	t.Helper()
 	tk, _, err := s.CreateTask(context.Background(), task.CreateTaskParams{
 		Project: "sample-product", TaskType: "bug-reproduction", Title: title,
-		Description: "テスト依頼", Priority: model.PriorityNormal, Requester: "kiro",
+		Description: "テスト依頼", Priority: model.PriorityNormal, Requester: "ado-agent",
 		IdempotencyKey: idem,
 		Source:         model.Source{System: "azure-devops", WorkItemID: "12345", WorkItemType: "Bug"},
 	})
@@ -88,7 +88,7 @@ func TestDuplicateTaskByIdempotencyKey(t *testing.T) {
 	first := createTask(t, s, "重複テスト", "idem-1")
 	second, created, err := s.CreateTask(ctx, task.CreateTaskParams{
 		Project: "sample-product", TaskType: "bug-reproduction", Title: "重複テスト(2回目)",
-		Priority: model.PriorityNormal, Requester: "kiro", IdempotencyKey: "idem-1",
+		Priority: model.PriorityNormal, Requester: "ado-agent", IdempotencyKey: "idem-1",
 	})
 	if err != nil {
 		t.Fatalf("2回目の登録がエラーになりました: %v", err)
@@ -153,7 +153,7 @@ func TestStateTransitionValidation(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	tk := createTask(t, s, "遷移テスト", "")
-	if _, err := s.CompleteTask(ctx, tk.TaskID, "", "kiro"); err == nil {
+	if _, err := s.CompleteTask(ctx, tk.TaskID, "", "ado-agent"); err == nil {
 		t.Fatal("queued から complete_task できてはいけません")
 	}
 }
@@ -237,7 +237,7 @@ func TestRetryKeepsPreviousResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RetryTask(ctx, tk.TaskID, "kiro", "再現性確認のため再実行"); err != nil {
+	if _, err := s.RetryTask(ctx, tk.TaskID, "ado-agent", "再現性確認のため再実行"); err != nil {
 		t.Fatal(err)
 	}
 	c2, err := s.ClaimTask(ctx, task.ClaimParams{TaskID: tk.TaskID, AgentID: "worker2"})
@@ -306,7 +306,7 @@ func TestInformationRequestFlow(t *testing.T) {
 		t.Fatalf("未回答の情報要求が取得できません: total=%d", total)
 	}
 	reply, after, err := s.ProvideInformation(ctx, task.ProvideInformationParams{
-		CommentID: req.ID, Body: "カメラは AC-1000, ファーム v1.2 です", Provider: "kiro",
+		CommentID: req.ID, Body: "カメラは AC-1000, ファーム v1.2 です", Provider: "ado-agent",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -378,21 +378,21 @@ func TestFullLifecycleToCompleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ReviewResult(ctx, r.ID, task.ReviewApprove, "LGTM", "kiro"); err != nil {
+	if _, err := s.ReviewResult(ctx, r.ID, task.ReviewApprove, "LGTM", "ado-agent"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetTask(ctx, tk.TaskID)
 	if got.Status != model.StatusReviewing {
 		t.Fatalf("reviewing になっていません: %s", got.Status)
 	}
-	if _, err := s.AcknowledgeResult(ctx, r.ID, "ADO #12345 に登録済み", "kiro"); err != nil {
+	if _, err := s.AcknowledgeResult(ctx, r.ID, "ADO #12345 ã«ç»é²æ¸ã¿", "ado-agent"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.GetTask(ctx, tk.TaskID)
 	if got.Status != model.StatusPublished {
 		t.Fatalf("published になっていません: %s", got.Status)
 	}
-	final, err := s.CompleteTask(ctx, tk.TaskID, "完了", "kiro")
+	final, err := s.CompleteTask(ctx, tk.TaskID, "完了", "ado-agent")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,7 +19,7 @@ func setup(t *testing.T) *auth.Authenticator {
 	t.Cleanup(func() { db.Close() })
 	a := auth.New(db.SQL())
 	err = a.UpsertAgent(context.Background(), auth.AgentRecord{
-		AgentID: "kiro-windows", AgentName: "Kiro", Hostname: "win",
+		AgentID: "ado-agent", AgentName: "AdoAgent", Hostname: "win",
 		Role: auth.RoleRequester, Token: "secret-token-1", Enabled: true,
 		SupportedProjects: []string{"sample-product"},
 	})
@@ -44,7 +44,7 @@ func TestAuthenticateValidToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.AgentID != "kiro-windows" || p.Role != auth.RoleRequester {
+	if p.AgentID != "ado-agent" || p.Role != auth.RoleRequester {
 		t.Fatalf("Principal が想定外です: %+v", p)
 	}
 	if !p.HasProject("sample-product") || p.HasProject("other") {

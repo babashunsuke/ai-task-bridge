@@ -26,7 +26,7 @@ func TestNoSecretInLogsOrResponses(t *testing.T) {
 	a := auth.New(db.SQL())
 	const secret = "super-secret-token-value-12345"
 	if err := a.UpsertAgent(ctx, auth.AgentRecord{
-		AgentID: "kiro", AgentName: "K", Role: auth.RoleRequester, Token: secret, Enabled: true,
+		AgentID: "ado-agent", AgentName: "K", Role: auth.RoleRequester, Token: secret, Enabled: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestNoSecretInLogsOrResponses(t *testing.T) {
 	// DB にはハッシュのみ
 	var stored string
 	if err := db.SQL().QueryRowContext(ctx,
-		`SELECT token_sha256 FROM agents WHERE agent_id='kiro'`).Scan(&stored); err != nil {
+		`SELECT token_sha256 FROM agents WHERE agent_id='ado-agent'`).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if stored == secret || strings.Contains(stored, secret) {

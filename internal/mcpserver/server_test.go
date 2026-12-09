@@ -56,8 +56,8 @@ func setup(t *testing.T) *env {
 	})
 	a := auth.New(db.SQL())
 	agents := []auth.AgentRecord{
-		{AgentID: "kiro-windows", AgentName: "Kiro", Role: auth.RoleRequester,
-			Token: "token-kiro", Enabled: true, SupportedProjects: []string{"sample-product"}},
+		{AgentID: "ado-agent", AgentName: "AdoAgent", Role: auth.RoleRequester,
+			Token: "token-ado", Enabled: true, SupportedProjects: []string{"sample-product"}},
 		{AgentID: "sample-worker-agent", AgentName: "SampleWorker", Role: auth.RoleWorker,
 			Token: "token-sample-worker", Enabled: true, SupportedProjects: []string{"sample-product"},
 			SupportedTaskTypes: []string{"bug-reproduction", "code-analysis"}},
@@ -140,7 +140,7 @@ func TestUnauthenticatedRejected(t *testing.T) {
 
 func TestToolsAreListed(t *testing.T) {
 	e := setup(t)
-	s := connect(t, e, "token-kiro")
+	s := connect(t, e, "token-ado")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var names []string
@@ -179,11 +179,11 @@ func TestToolsAreListed(t *testing.T) {
 // TestFullScenario は設計書 §21 のシナリオを MCP 経由で実行します。
 func TestFullScenario(t *testing.T) {
 	e := setup(t)
-	kiro := connect(t, e, "token-kiro")
+	ado := connect(t, e, "token-ado")
 	worker := connect(t, e, "token-sample-worker")
 
-	// 1-3. Kiro が作業依頼を登録
-	out, isErr := callTool(t, kiro, "submit_task", map[string]any{
+	// 1-3. ADOã¨ã¼ã¸ã§ã³ã が作業依頼を登録
+	out, isErr := callTool(t, ado, "submit_task", map[string]any{
 		"project":         "sample-product",
 		"task_type":       "bug-reproduction",
 		"title":           "RTSP録画が途中で停止する",
@@ -216,7 +216,7 @@ func TestFullScenario(t *testing.T) {
 	}
 
 	// 冪等性: 同じキーで再送しても同じタスク
-	out2, _ := callTool(t, kiro, "submit_task", map[string]any{
+	out2, _ := callTool(t, ado, "submit_task", map[string]any{
 		"project": "sample-product", "task_type": "bug-reproduction", "title": "再送",
 		"description": "再送", "idempotency_key": "ado-12345-rev7",
 	})
@@ -273,14 +273,14 @@ func TestFullScenario(t *testing.T) {
 		t.Fatalf("request_information がエラー: %v", req)
 	}
 
-	// 8. Kiro が未回答の情報要求を確認して回答
-	pending, _ := callTool(t, kiro, "list_information_requests", map[string]any{})
+	// 8. ADOã¨ã¼ã¸ã§ã³ã が未回答の情報要求を確認して回答
+	pending, _ := callTool(t, ado, "list_information_requests", map[string]any{})
 	items, _ := pending["items"].([]any)
 	if len(items) != 1 {
 		t.Fatalf("未回答の情報要求が1件ではありません: %v", pending)
 	}
 	commentID := int64(items[0].(map[string]any)["comment_id"].(float64))
-	prov, isErr := callTool(t, kiro, "provide_information", map[string]any{
+	prov, isErr := callTool(t, ado, "provide_information", map[string]any{
 		"comment_id": commentID, "body": "AC-1000, ファーム v1.2 です",
 	})
 	if isErr {
@@ -344,11 +344,11 @@ func TestFullScenario(t *testing.T) {
 		t.Fatalf("Markdown が想定と異なります:\n%s", md)
 	}
 
-	// 13-14. Kiro が結果取得・確認
-	if _, isErr := callTool(t, kiro, "get_result", map[string]any{"task_id": taskID}); isErr {
+	// 13-14. ADOã¨ã¼ã¸ã§ã³ã が結果取得・確認
+	if _, isErr := callTool(t, ado, "get_result", map[string]any{"task_id": taskID}); isErr {
 		t.Fatal("get_result がエラー")
 	}
-	rev, isErr := callTool(t, kiro, "review_result", map[string]any{
+	rev, isErr := callTool(t, ado, "review_result", map[string]any{
 		"result_id": resultID, "decision": "approved", "comment": "再現確認 OK",
 	})
 	if isErr {
@@ -359,14 +359,14 @@ func TestFullScenario(t *testing.T) {
 	}
 
 	// 15-16. ADO 反映後に acknowledge_result
-	ack, isErr := callTool(t, kiro, "acknowledge_result", map[string]any{
+	ack, isErr := callTool(t, ado, "acknowledge_result", map[string]any{
 		"result_id": resultID, "note": "ADO #12345 にコメント登録済み",
 	})
 	if isErr {
 		t.Fatalf("acknowledge_result がエラー: %v", ack)
 	}
 	// 17. 完了
-	done, isErr := callTool(t, kiro, "complete_task", map[string]any{
+	done, isErr := callTool(t, ado, "complete_task", map[string]any{
 		"task_id": taskID, "note": "完了",
 	})
 	if isErr {
@@ -377,7 +377,7 @@ func TestFullScenario(t *testing.T) {
 	}
 
 	// 最終状態確認
-	final, _ := callTool(t, kiro, "get_task", map[string]any{"task_id": taskID})
+	final, _ := callTool(t, ado, "get_task", map[string]any{"task_id": taskID})
 	tk, _ := final["task"].(map[string]any)
 	if tk["status"] != "completed" {
 		t.Fatalf("最終状態が completed ではありません: %v", tk["status"])
@@ -408,16 +408,16 @@ func TestPermissionDenied(t *testing.T) {
 	}
 
 	// requester は claim 不可
-	kiro := connect(t, e, "token-kiro")
-	if out, isErr := callTool(t, kiro, "submit_task", map[string]any{
+	ado := connect(t, e, "token-ado")
+	if out, isErr := callTool(t, ado, "submit_task", map[string]any{
 		"project": "sample-product", "task_type": "bug-reproduction", "title": "x", "description": "y",
 	}); isErr {
 		t.Fatalf("requester の submit_task が失敗: %v", out)
 	}
-	tasks, _ := callTool(t, kiro, "list_tasks", map[string]any{})
+	tasks, _ := callTool(t, ado, "list_tasks", map[string]any{})
 	items, _ := tasks["items"].([]any)
 	taskID := items[0].(map[string]any)["task_id"].(string)
-	if _, isErr := callTool(t, kiro, "claim_task", map[string]any{"task_id": taskID}); !isErr {
+	if _, isErr := callTool(t, ado, "claim_task", map[string]any{"task_id": taskID}); !isErr {
 		t.Fatal("requester が claim_task できてしまいました")
 	}
 
@@ -434,8 +434,8 @@ func TestPermissionDenied(t *testing.T) {
 
 func TestErrorResponseShape(t *testing.T) {
 	e := setup(t)
-	kiro := connect(t, e, "token-kiro")
-	out, isErr := callTool(t, kiro, "get_task", map[string]any{"task_id": "TASK-999999"})
+	ado := connect(t, e, "token-ado")
+	out, isErr := callTool(t, ado, "get_task", map[string]any{"task_id": "TASK-999999"})
 	if !isErr {
 		t.Fatal("存在しないタスクが取得できました")
 	}
@@ -455,11 +455,11 @@ func TestErrorResponseShape(t *testing.T) {
 
 func TestAgentIDCannotBeSpoofed(t *testing.T) {
 	e := setup(t)
-	kiro := connect(t, e, "token-kiro")
+	ado := connect(t, e, "token-ado")
 	// agent_id はスキーマに存在しないため、SDK のスキーマ検証で拒否される(なりすまし不可)。
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	res, err := kiro.CallTool(ctx, &mcp.CallToolParams{Name: "submit_task", Arguments: map[string]any{
+	res, err := ado.CallTool(ctx, &mcp.CallToolParams{Name: "submit_task", Arguments: map[string]any{
 		"project": "sample-product", "task_type": "bug-reproduction",
 		"title": "なりすましテスト", "description": "x",
 		"agent_id": "admin", "requester": "someone-else",
@@ -470,24 +470,24 @@ func TestAgentIDCannotBeSpoofed(t *testing.T) {
 	if !res.IsError {
 		t.Fatal("スキーマ外の agent_id が受理されました")
 	}
-	out, isErr := callTool(t, kiro, "submit_task", map[string]any{
+	out, isErr := callTool(t, ado, "submit_task", map[string]any{
 		"project": "sample-product", "task_type": "bug-reproduction",
 		"title": "なりすましテスト", "description": "x",
 	})
 	if isErr {
 		t.Fatalf("submit_task が失敗: %v", out)
 	}
-	detail, _ := callTool(t, kiro, "get_task", map[string]any{"task_id": out["task_id"]})
+	detail, _ := callTool(t, ado, "get_task", map[string]any{"task_id": out["task_id"]})
 	tk, _ := detail["task"].(map[string]any)
-	if tk["requester"] != "kiro-windows" {
+	if tk["requester"] != "ado-agent" {
 		t.Fatalf("requester がなりすまされています: %v", tk["requester"])
 	}
 }
 
 func TestArtifactPathTraversalRejected(t *testing.T) {
 	e := setup(t)
-	kiro := connect(t, e, "token-kiro")
-	out, isErr := callTool(t, kiro, "submit_task", map[string]any{
+	ado := connect(t, e, "token-ado")
+	out, isErr := callTool(t, ado, "submit_task", map[string]any{
 		"project": "sample-product", "task_type": "code-analysis", "title": "x", "description": "y",
 	})
 	taskID := out["task_id"].(string)
@@ -495,14 +495,14 @@ func TestArtifactPathTraversalRejected(t *testing.T) {
 		t.Fatal("submit_task が失敗")
 	}
 	// register_artifact でのパス脱出
-	_, isErr = callTool(t, kiro, "register_artifact", map[string]any{
+	_, isErr = callTool(t, ado, "register_artifact", map[string]any{
 		"task_id": taskID, "relative_path": "../../../etc/passwd",
 	})
 	if !isErr {
 		t.Fatal("パストラバーサルが拒否されていません")
 	}
 	// upload_artifact のファイル名脱出
-	_, isErr = callTool(t, kiro, "upload_artifact", map[string]any{
+	_, isErr = callTool(t, ado, "upload_artifact", map[string]any{
 		"task_id": taskID, "filename": "../evil.sh", "content_base64": "eA==",
 	})
 	if !isErr {
@@ -512,16 +512,16 @@ func TestArtifactPathTraversalRejected(t *testing.T) {
 
 func TestPagination(t *testing.T) {
 	e := setup(t)
-	kiro := connect(t, e, "token-kiro")
+	ado := connect(t, e, "token-ado")
 	for i := 0; i < 5; i++ {
-		if _, isErr := callTool(t, kiro, "submit_task", map[string]any{
+		if _, isErr := callTool(t, ado, "submit_task", map[string]any{
 			"project": "sample-product", "task_type": "documentation",
 			"title": "ページングテスト", "description": "x",
 		}); isErr {
 			t.Fatal("submit_task が失敗")
 		}
 	}
-	page1, _ := callTool(t, kiro, "list_tasks", map[string]any{"limit": 2})
+	page1, _ := callTool(t, ado, "list_tasks", map[string]any{"limit": 2})
 	items1, _ := page1["items"].([]any)
 	if len(items1) != 2 {
 		t.Fatalf("1ページ目が2件ではありません: %d", len(items1))
@@ -533,7 +533,7 @@ func TestPagination(t *testing.T) {
 	if !ok {
 		t.Fatalf("next_offset がありません: %v", page1)
 	}
-	page2, _ := callTool(t, kiro, "list_tasks", map[string]any{"limit": 2, "offset": int(next)})
+	page2, _ := callTool(t, ado, "list_tasks", map[string]any{"limit": 2, "offset": int(next)})
 	items2, _ := page2["items"].([]any)
 	if len(items2) != 2 {
 		t.Fatalf("2ページ目が2件ではありません: %d", len(items2))

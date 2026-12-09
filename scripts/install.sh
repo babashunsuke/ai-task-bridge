@@ -64,7 +64,7 @@ cat <<'EOF'
 エージェントは以下のように登録します(トークンが表示されます。安全に保管してください):
 
   sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml \
-    agent add --id kiro-windows --name Kiro --role requester --projects sample-product
+    agent add --id ado-agent --name ADOã¨ã¼ã¸ã§ã³ã --role requester --projects sample-product
   sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml \
     agent add --id sample-worker-agent --name SampleWorker --role worker \
     --projects sample-product --types bug-reproduction,code-analysis

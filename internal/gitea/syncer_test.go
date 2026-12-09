@@ -186,7 +186,7 @@ func makeTask(db *database.DB, id string) *model.Task {
 		repository, git_ref, git_commit, requested_actions_json, constraints_json,
 		acceptance_criteria_json, attempt, progress, progress_note, block_reason, fail_reason,
 		gitea_owner, gitea_repo, created_at, updated_at)
-		VALUES (1,?,'sample-product','bug-reproduction',?,'再現テストを実施してください','high','queued','kiro',
+		VALUES (1,?,'sample-product','bug-reproduction',?,'再現テストを実施してください','high','queued','ado-agent',
 		?, '[]','','','','[]','{}','[]',0,0,'','','','example-org','sample-product',?,?)`,
 		id, tk.Title, `{"system":"azure-devops","work_item_id":"12345","work_item_type":"Bug","revision":"7"}`,
 		now, now); err != nil && !strings.Contains(err.Error(), "UNIQUE") {
@@ -199,7 +199,7 @@ func buildTask(id string) *model.Task {
 	tk := &model.Task{
 		TaskID: id, Project: "sample-product", TaskType: "bug-reproduction",
 		Title: "RTSP録画が途中で停止する", Description: "再現テストを実施してください",
-		Priority: model.PriorityHigh, Status: model.StatusQueued, Requester: "kiro",
+		Priority: model.PriorityHigh, Status: model.StatusQueued, Requester: "ado-agent",
 		Source: model.Source{System: "azure-devops", WorkItemID: "12345",
 			WorkItemType: "Bug", Revision: "7"},
 		AcceptanceCriteria: []string{"再現可否が判定されている"},

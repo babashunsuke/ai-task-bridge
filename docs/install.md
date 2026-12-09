@@ -1,6 +1,6 @@
 # インストール手順書
 
-対象: Ubuntu 24.04 LTS / 26.04 LTS (amd64)、配置先の例: `sample-host-01` (Intel N100 相当の省電力 x86 マシン)
+対象: Ubuntu 24.04 LTS / 26.04 LTS (amd64)、配置先の例: `sample-host-01` (省電力 x86_64 マシン)
 
 ## 0. 前提確認
 
@@ -136,9 +136,9 @@ Gitea 側のトークン権限は対象リポジトリの `issue` 読み書き�
 ```bash
 CONF=/etc/ai-task-bridge/config.yaml
 
-# requester (Kiro)
+# requester (ADOã¨ã¼ã¸ã§ã³ã)
 sudo ai-task-bridge-cli --config $CONF agent add \
-  --id kiro-windows --name "Kiro" --role requester --projects sample-product
+  --id ado-agent --name "AdoAgent" --role requester --projects sample-product
 
 # worker (Linux AI)
 sudo ai-task-bridge-cli --config $CONF agent add \

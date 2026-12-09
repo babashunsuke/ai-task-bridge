@@ -3,11 +3,11 @@
 異なる環境で動作する複数の AI エージェント間で、作業依頼・情報交換・進捗報告・成果物の受け渡しを行う
 **MCP サーバ**(Go 実装)です。
 
-Azure DevOps(Kiro 経由)と Linux 側 AI の間をつなぐ非同期の作業連携基盤であり、
+Azure DevOps(ADOエージェント経由)と Linux 側 AI の間をつなぐ非同期の作業連携基盤であり、
 Azure DevOps へアクセスする**プロキシではありません**。
 
 ```
-Azure DevOps ⇔ Kiro ⇔ AI Task Bridge ⇔ Linux AI
+Azure DevOps ⇔ ADOエージェント ⇔ AI Task Bridge ⇔ Linux AI
                        │
                        ├─ SQLite (正本: 状態・リース・結果・監査)
                        ├─ Gitea  (人間向け可視化: Issue)
@@ -56,7 +56,7 @@ EOF
 
 ./bin/ai-task-bridge-cli --config /tmp/atb.yaml db migrate
 ./bin/ai-task-bridge-cli --config /tmp/atb.yaml agent add \
-  --id kiro-windows --role requester --projects sample-product
+  --id ado-agent --role requester --projects sample-product
 ./bin/ai-task-bridge-cli --config /tmp/atb.yaml agent add \
   --id sample-worker-agent --role worker --projects sample-product
 ./bin/ai-task-bridge --config /tmp/atb.yaml &
@@ -69,16 +69,17 @@ curl -s http://127.0.0.1:8080/healthz
 
 | ドキュメント | 内容 |
 |---|---|
+| [docs/requirements.md](docs/requirements.md) | 要件定義書(一般化版) |
 | [docs/architecture.md](docs/architecture.md) | アーキテクチャ設計 |
 | [docs/database.md](docs/database.md) | データベース設計 |
 | [docs/mcp-tools.md](docs/mcp-tools.md) | MCP ツール仕様(30 ツール) |
 | [docs/security.md](docs/security.md) | セキュリティ設計 |
 | [docs/install.md](docs/install.md) | インストール手順 |
 | [docs/operations.md](docs/operations.md) | 運用手順 |
-| [docs/agents/kiro.md](docs/agents/kiro.md) | Kiro(依頼元)向け指示書 |
+| [docs/agents/ado-agent.md](docs/agents/ado-agent.md) | ADOエージェント(依頼元)向け指示書 |
 | [docs/agents/linux-worker.md](docs/agents/linux-worker.md) | Linux AI(ワーカー)向け指示書 |
 | [docs/agents/administrator.md](docs/agents/administrator.md) | 管理者向け指示書 |
-| [docs/mcp-clients/README.md](docs/mcp-clients/README.md) | Pi / Hermes / Kiro の接続設定例 |
+| [docs/mcp-clients/README.md](docs/mcp-clients/README.md) | Pi / Hermes / ADOエージェントの接続設定例 |
 | [docs/licenses.md](docs/licenses.md) | OSS ライセンス一覧 |
 
 ## ソースコード構成

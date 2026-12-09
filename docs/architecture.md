@@ -4,20 +4,20 @@
 
 ## 1. 目的とスコープ
 
-Kiro(Azure DevOps アクセス権を持つ Windows 側 AI)と Linux 側 AI エージェントの間で、
+ADOã¨ã¼ã¸ã§ã³ã(Azure DevOps アクセス権を持つ Windows 側 AI)と Linux 側 AI エージェントの間で、
 作業依頼・追加情報交換・成果物受け渡し・結果確認を非同期的に行う MCP サーバ。
 
 * Azure DevOps への直接アクセス機能は持たない(プロキシではない)
-* ADO の PAT / Kiro の認証情報は受け取らない
+* ADO の PAT / ADOã¨ã¼ã¸ã§ã³ã の認証情報は受け取らない
 * ブリッジ自身は LLM を呼び出さない
 
-通信経路: `Azure DevOps ⇔ Kiro ⇔ AI Task Bridge ⇔ Linux AI`
+通信経路: `Azure DevOps ⇔ ADOã¨ã¼ã¸ã§ã³ã ⇔ AI Task Bridge ⇔ Linux AI`
 
 ## 2. 論理構成
 
 ```
                     ┌─────────────────────────────────────────────┐
-  Kiro (requester)  │                 AI Task Bridge               │   Linux AI (worker)
+  ADOã¨ã¼ã¸ã§ã³ã (requester)  │                 AI Task Bridge               │   Linux AI (worker)
   ────────────────► │  HTTP(TLS終端: Caddy)                        │ ◄────────────────
    Bearer Token     │   └─ /mcp  Streamable HTTP (MCP SDK)          │   Bearer Token
                     │        └─ internal/mcp   ツール定義・認可         │

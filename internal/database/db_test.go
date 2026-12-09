@@ -67,7 +67,7 @@ func TestStateRestoredAfterReopen(t *testing.T) {
 		repository, git_ref, git_commit, requested_actions_json, constraints_json,
 		acceptance_criteria_json, attempt, progress, progress_note, block_reason, fail_reason,
 		gitea_owner, gitea_repo, created_at, updated_at)
-		VALUES (1,'TASK-000001','sample-product','bug-reproduction','t','d','normal','running','kiro',
+		VALUES (1,'TASK-000001','sample-product','bug-reproduction','t','d','normal','running','ado-agent',
 		'{}','[]','','','','[]','{}','[]',1,50,'','','','','',?,?)`, now, now); err != nil {
 		t.Fatal(err)
 	}
