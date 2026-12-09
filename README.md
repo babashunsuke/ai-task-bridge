@@ -1,49 +1,52 @@
 # AI Task Bridge
 
-異なる環境で動作する複数の AI エージェント間で、作業依頼・情報交換・進捗報告・成果物の受け渡しを行う
-**MCP サーバ**(Go 実装)です。
+**[日本語版はこちら / Japanese version](README.ja.md)**
 
-Azure DevOps(ADOエージェント経由)と Linux 側 AI の間をつなぐ非同期の作業連携基盤であり、
-Azure DevOps へアクセスする**プロキシではありません**。
+An **MCP server** (written in Go) that lets multiple AI agents running in different environments
+delegate work, exchange information, report progress, and hand over artifacts asynchronously.
+
+It is an asynchronous collaboration layer between Azure DevOps (via an ADO agent) and Linux-side AI.
+It is **not a proxy** that grants direct access to Azure DevOps.
 
 ```
-Azure DevOps ⇔ ADOエージェント ⇔ AI Task Bridge ⇔ Linux AI
-                       │
-                       ├─ SQLite (正本: 状態・リース・結果・監査)
-                       ├─ Gitea  (人間向け可視化: Issue)
-                       └─ 共通ストレージ (/srv/ai-task-exchange: 成果物)
+Azure DevOps ⇔ ADO agent ⇔ AI Task Bridge ⇔ Linux AI
+                              │
+                              ├─ SQLite (source of truth: state, leases, results, audit)
+                              ├─ Gitea  (human-facing view: issues)
+                              └─ Shared storage (/srv/ai-task-exchange: artifacts)
 ```
 
-## 主な特徴
+## Features
 
-- **MCP Streamable HTTP** サーバ。公式 Go SDK (`github.com/modelcontextprotocol/go-sdk`) を使用
-- **SQLite を正本**としたタスク管理。状態遷移・リース・実行回数・結果を一元管理
-- **排他制御**: `BEGIN IMMEDIATE` + CAS で同一タスクの二重確保を構造的に防止
-- **リース + heartbeat**: 異常終了した AI のタスクは期限後に自動回収。古いリースからの上書きを拒否
-- **Gitea 同期**: アウトボックス + 指数バックオフで再試行。同期失敗でもタスク情報は消失しない
-- **30 個の MCP ツール**: 依頼・作業管理・情報交換・成果物・結果レビュー
-- **ロール認可**: requester / worker / observer / admin × プロジェクト × ツール
-- **管理 CLI**: MCP を使わずに設定検証・DB 操作・Gitea 同期・バックアップ
-- **systemd + Caddy** によるサービス運用例、暗号化 Credentials(TPM2 対応)
+- **MCP Streamable HTTP** server built on the official Go SDK (`github.com/modelcontextprotocol/go-sdk`)
+- **SQLite as the source of truth** for task state, leases, attempt history, and results
+- **Exclusive claiming**: `BEGIN IMMEDIATE` + compare-and-swap makes double-claiming a task structurally impossible
+- **Leases + heartbeat**: tasks held by a crashed agent are automatically reclaimed after expiry;
+  updates from a stale lease are rejected
+- **Gitea sync**: transactional outbox with exponential backoff; task data survives sync failures
+- **30 MCP tools** covering submission, work management, information exchange, artifacts, and result review
+- **Role-based authorization**: requester / worker / observer / admin × project × tool
+- **Admin CLI**: validate config, manage the DB, sync with Gitea, and back up — without MCP
+- **systemd + Caddy** deployment examples and encrypted credentials (TPM2 capable)
 
-## インストール
+## Install
 
 ```bash
-# Debian パッケージを生成
+# Build a Debian package
 make deb                    # dist/ai-task-bridge_<version>_amd64.deb
 sudo apt install ./dist/ai-task-bridge_0.1.0_amd64.deb
 sudo systemctl start ai-task-bridge
 ```
 
-詳細は `docs/install.md`。
+See `docs/install.md` for details.
 
-## クイックスタート(開発時)
+## Quick start (development)
 
 ```bash
-# ビルド(静的リンク、CGO 不要)
+# Build (static, no CGO)
 make build cli
 
-# ローカル確認
+# Local smoke test
 cat > /tmp/atb.yaml <<'EOF'
 server: { listen: "127.0.0.1:8080", mcp_path: "/mcp" }
 database: { path: "/tmp/atb/bridge.db" }
@@ -63,137 +66,139 @@ EOF
 curl -s http://127.0.0.1:8080/healthz
 ```
 
-本番インストールは `docs/install.md`、AI クライアント設定は `docs/mcp-clients/` を参照。
+For production installs see `docs/install.md`; for AI client configuration see `docs/mcp-clients/`.
 
-## ドキュメント
+## Documentation
 
-| ドキュメント | 内容 |
+> The detailed design and operational docs are currently written in Japanese.
+> The English README summarizes the project; see `docs/` for the full specifications.
+
+| Document | Contents |
 |---|---|
-| [docs/requirements.md](docs/requirements.md) | 要件定義書(一般化版) |
-| [docs/architecture.md](docs/architecture.md) | アーキテクチャ設計 |
-| [docs/database.md](docs/database.md) | データベース設計 |
-| [docs/mcp-tools.md](docs/mcp-tools.md) | MCP ツール仕様(30 ツール) |
-| [docs/security.md](docs/security.md) | セキュリティ設計 |
-| [docs/install.md](docs/install.md) | インストール手順 |
-| [docs/operations.md](docs/operations.md) | 運用手順 |
-| [docs/agents/ado-agent.md](docs/agents/ado-agent.md) | ADOエージェント(依頼元)向け指示書 |
-| [docs/agents/linux-worker.md](docs/agents/linux-worker.md) | Linux AI(ワーカー)向け指示書 |
-| [docs/agents/administrator.md](docs/agents/administrator.md) | 管理者向け指示書 |
-| [docs/mcp-clients/README.md](docs/mcp-clients/README.md) | Pi / Hermes / ADOエージェントの接続設定例 |
-| [docs/licenses.md](docs/licenses.md) | OSS ライセンス一覧 |
+| [docs/requirements.md](docs/requirements.md) | Requirements definition (generalized) |
+| [docs/architecture.md](docs/architecture.md) | Architecture design |
+| [docs/database.md](docs/database.md) | Database design |
+| [docs/mcp-tools.md](docs/mcp-tools.md) | MCP tool specification (30 tools) |
+| [docs/security.md](docs/security.md) | Security design |
+| [docs/install.md](docs/install.md) | Installation guide |
+| [docs/operations.md](docs/operations.md) | Operations guide |
+| [docs/agents/ado-agent.md](docs/agents/ado-agent.md) | Guide for the ADO agent (requester) |
+| [docs/agents/linux-worker.md](docs/agents/linux-worker.md) | Guide for Linux AI workers |
+| [docs/agents/administrator.md](docs/agents/administrator.md) | Administrator guide |
+| [docs/mcp-clients/README.md](docs/mcp-clients/README.md) | Client setup examples (Pi / Hermes / ADO agent) |
+| [docs/licenses.md](docs/licenses.md) | OSS license inventory |
 
-## ソースコード構成
+## Source layout
 
 ```
-cmd/ai-task-bridge/         サーバ本体
-cmd/ai-task-bridge-cli/     管理 CLI
-internal/config/            設定(YAML)読み込み・検証
-internal/model/             ドメイン型(状態遷移グラフを含む)
-internal/database/          SQLite 接続・マイグレーション・バックアップ
-internal/task/              業務ロジック(状態・リース・結果・成果物)
-internal/mcpserver/         MCP ツール定義・認証ミドルウェア
-internal/agent/             (エージェント情報は internal/auth に統合)
-internal/auth/              認証・認可ポリシー
-internal/storage/           共通ストレージ(パス検証・ハッシュ)
-internal/artifact/          (成果物ロジックは internal/task に統合)
-internal/gitea/             Gitea クライアント・同期アウトボックス
-internal/audit/             (監査シンクは internal/app に実装)
-internal/scheduler/         リース回収・Gitea 同期の定期実行
-internal/app/               組み立て(サーバ/CLI 共通)
-internal/bridgeerr/         構造化エラー
-migrations/                 SQLite マイグレーション
-nfpm.yaml                   DEB パッケージ定義
+cmd/ai-task-bridge/         server binary
+cmd/ai-task-bridge-cli/     admin CLI
+internal/config/            YAML config loading and validation
+internal/model/             domain types (including the state-transition graph)
+internal/database/          SQLite connection, migrations, backup
+internal/task/              business logic (state, leases, results, artifacts)
+internal/mcpserver/         MCP tool definitions and auth middleware
+internal/auth/              authentication and authorization policy
+internal/storage/           shared storage (path validation, hashing)
+internal/gitea/             Gitea client and sync outbox
+internal/scheduler/         periodic lease reaping and Gitea sync
+internal/app/               wiring (shared by server and CLI)
+internal/bridgeerr/         structured errors
+migrations/                 SQLite migrations
+nfpm.yaml                   DEB package definition
 packaging/deb/              maintainer scripts (postinst/prerm/postrm)
-configs/                    設定サンプル
-deploy/systemd/, deploy/caddy/  サービス・プロキシ設定例
-scripts/                    インストール / アンインストール
-tests/results/              テスト結果ログ(make test-report)
-docs/                       設計・運用・エージェント向け文書
+configs/                    configuration sample
+deploy/systemd, deploy/caddy/   service and proxy examples
+scripts/                    install / uninstall scripts
+tests/results/              test result logs (make test-report)
+docs/                       design, operations, and agent guides
 ```
 
-> パッケージ名について: 設計書の参考構成には `internal/agent`, `internal/artifact`, `internal/audit`
-> が挙がっていますが、責務の重複を避けて `auth`, `task`, `app` に統合しています
-> (logic の所在は上の表のとおり明記)。
+> A note on package names: agent, artifact, and audit logic are consolidated into
+> `internal/auth`, `internal/task`, and `internal/app` respectively to avoid
+> overlapping responsibilities. The table above shows where each concern lives.
 
-## 開発
+## Development
 
 ```bash
-make build         # サーバ
+make build         # server
 make cli           # CLI
 make test          # go test ./...
 make test-race     # go test -race ./...
 make vet           # go vet ./...
 make check         # build + vet + test-race
-make test-report   # テスト結果を tests/results/ に保存
-make deb           # DEB パッケージ生成(要 nfpm, dpkg-deb)
-make deb-verify    # 生成した DEB の内容確認
+make test-report   # write test results to tests/results/
+make deb           # build the DEB package (requires nfpm, dpkg-deb)
+make deb-verify    # inspect the generated DEB
 ```
 
-### 技術要件
+### Requirements
 
-- Go **1.26.0 以上**(`go.mod` の要求。依存の `modernc.org/sqlite` / `golang.org/x/sys` が Go 1.26 以上を要求)
-  - Go 1.25 以前でも toolchain 自動ダウンロードでビルド可能(要ネットワーク)
-- amd64 のみ、CGO 不要(静的リンク)
+- Go **1.26.0+** (required by `go.mod`; the `modernc.org/sqlite` and `golang.org/x/sys`
+  dependencies require Go 1.26 or newer)
+  - Go 1.25 and earlier can still build via automatic toolchain download (requires network)
+- amd64 only, no CGO (static linking)
 - Ubuntu 24.04 / 26.04 LTS
 
-## 実装状況
+## Status
 
-### 実装済み
+### Implemented
 
-- MCP Streamable HTTP サーバ(認証付き)、30 ツール
-- タスク登録・検索(get/list/find)、冪等キーによる重複防止
-- 状態機械(11 状態、サーバ側検証)、キャンセル・再実行
-- 排他確保(claim/claim_next)、リース、heartbeat、進捗、block/fail/release
-- 期限切れリースの自動回収、古いリースの更新拒否
-- 実行回数(run)ごとの履歴保持(再実行で結果を失わない)
-- 情報要求 / 回答(waiting-information → 再開)
-- 結果提出(構造化 JSON + Markdown 自動生成)、レビュー、修正依頼、反映済み通知、完了
-- 成果物アップロード(Base64)/ 登録 / 一覧 / 取得メタデータ、SHA-256 検証
-- パストラバーサル・シンボリックリンク脱出・サイズ超過の拒否
-- Gitea Issue 作成 / コメント / ラベル / クローズ(アウトボックス + 再試行 + 重複防止)
-- 認証(Bearer / X-API-Key、SHA-256 保存)、ロール・プロジェクト・ツール権限
-- 監査ログ、構造化ログ、秘匿情報の非出力
-- 管理 CLI(config validate / db migrate / status / task / artifact / gitea / agent / backup)
-- systemd ユニット(多層サンドボックス)、Caddy 設定例、install/uninstall スクリプト
-- 単体・統合テスト(task / storage / auth / gitea(mock) / database / MCP E2E)
+- MCP Streamable HTTP server (with authentication), 30 tools
+- Task submission and search (get/list/find), idempotency-key deduplication
+- State machine (11 states, validated server-side), cancel and retry
+- Exclusive claiming (claim / claim_next), leases, heartbeat, progress, block/fail/release
+- Automatic reaping of expired leases, rejection of updates from stale leases
+- Per-attempt (run) history retention — retries never lose earlier results
+- Information requests and answers (waiting-information → resume)
+- Result submission (structured JSON + auto-generated Markdown), review, revision requests,
+  acknowledgement of publication, completion
+- Artifact upload (Base64) / registration / listing / metadata retrieval with SHA-256 verification
+- Rejection of path traversal, symlink escape, and oversize files
+- Gitea issue creation / comments / labels / close (outbox + retries + deduplication)
+- Authentication (Bearer / X-API-Key, stored as SHA-256), role/project/tool permissions
+- Audit log, structured logging, no secrets in output
+- Admin CLI (config validate / db migrate / status / task / artifact / gitea / agent / backup)
+- systemd unit with multi-layer sandboxing, Caddy example, install/uninstall scripts
+- Unit and integration tests (task / storage / auth / gitea (mock) / database / MCP end-to-end)
 
-### 未実装・制約
+### Not implemented / limitations
 
-- **実際の Gitea への結合テストは未実施**(環境にトークンが無いため)。
-  Gitea 連携はモックサーバによる自動テストのみ。`gitea ping` で接続確認は可能。
-- 大容量成果物の認証付き HTTP アップロード/ダウンロード(現状は共通ストレージ + `register_artifact` と SHA-256 検証)
-- retention による自動削除(設定値のみ実装。削除は手動)
-- OAuth / OIDC 認証(拡張点のみ。現状は Bearer トークン)
-- Webhook 通知、定期実行、タスク依存関係、サブタスク(将来拡張)
-- レート制限
-- 性能試験(負荷テスト)は未実施
+- **No integration test against a real Gitea instance** (no token available in the build environment).
+  Gitea integration is covered only by automated tests against a mock server; `gitea ping` can verify connectivity.
+- Authenticated HTTP upload/download for large artifacts (currently shared storage + `register_artifact` with SHA-256 verification)
+- Automatic retention-based deletion (settings exist; deletion is manual)
+- OAuth / OIDC authentication (extension point only; currently Bearer tokens)
+- Webhook notifications, scheduled execution, task dependencies, subtasks (future work)
+- Rate limiting
+- Performance/load testing
 
-## テスト結果
+## Test results
 
 ```
 $ go test -race ./...
-ok  github.com/example-org/ai-task-bridge/internal/auth
-ok  github.com/example-org/ai-task-bridge/internal/database
-ok  github.com/example-org/ai-task-bridge/internal/gitea
-ok  github.com/example-org/ai-task-bridge/internal/mcpserver
-ok  github.com/example-org/ai-task-bridge/internal/storage
-ok  github.com/example-org/ai-task-bridge/internal/task
-$ go vet ./...      # 指摘なし
+ok  github.com/babashunsuke/ai-task-bridge/internal/auth
+ok  github.com/babashunsuke/ai-task-bridge/internal/database
+ok  github.com/babashunsuke/ai-task-bridge/internal/gitea
+ok  github.com/babashunsuke/ai-task-bridge/internal/mcpserver
+ok  github.com/babashunsuke/ai-task-bridge/internal/storage
+ok  github.com/babashunsuke/ai-task-bridge/internal/task
+$ go vet ./...      # no findings
 ```
 
-詳細ログは `make test-report` で `tests/results/` に出力されます。
+Full logs are written to `tests/results/` by `make test-report`.
 
-## セキュリティ上の注意
+## Security notes
 
-- 設定ファイルに秘密情報を書かないこと(トークンは systemd Credentials)
-- `constraints`(ソース変更禁止・本番アクセス禁止)は **ワーカー側実行環境でも強制**してください。
-  ブリッジのフラグだけでは安全性は保証されません(`docs/security.md` §8)。
-- 通信は HTTPS 前提。待ち受けは `127.0.0.1` に限定し、Caddy で TLS 終端。
+- Never put secrets in the configuration file (tokens belong in systemd credentials).
+- `constraints` (no source changes, no production access) **must also be enforced in the worker's
+  execution environment**. The bridge flags alone do not guarantee safety (`docs/security.md` §8).
+- Communication assumes HTTPS. Bind to `127.0.0.1` and terminate TLS in Caddy.
 
-## ライセンス
+## License
 
 [MIT License](LICENSE)
 
-本ソフトウェアは個人の技術検証・参考実装として公開しています。特定の組織の運用や
-セキュリティ要件への適合を保証するものではありません。導入時は自組織のポリシーに
-照らして評価してください。
+This software is published as an individual technical exploration and reference implementation.
+It makes no guarantee of fitness for any particular organization's operations or security
+requirements. Evaluate it against your own policies before adopting it.
