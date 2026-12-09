@@ -54,9 +54,9 @@ Commands:
   gitea ping                          Check connectivity to Gitea
   gitea status                        Show Gitea sync status
   gitea resync [--task TASK_ID]       Re-queue failed Gitea syncs
-  gitea token set [--credential NAME] Encrypt and install the Gitea token (systemd credential)
-  gitea token check                   Verify the stored token can be decrypted and used
-  gitea token remove                  Delete the stored token
+  gitea-token set [--credential NAME] Encrypt and install the Gitea token
+  gitea-token check                  Verify the stored token decrypts and authenticates
+  gitea-token remove                 Delete the stored token
   agent add --id ID --name N --role R [--projects a,b] [--types t1,t2] [--token T]
                                       Register an agent (token is generated if omitted)
   agent list                          List agents
@@ -119,6 +119,8 @@ func run(args []string) error {
 		return cmdArtifact(*cfgPath, args[1:])
 	case "gitea":
 		return cmdGitea(*cfgPath, args[1:])
+	case "gitea-token":
+		return cmdGiteaTokenCmd(*cfgPath, args[1:])
 	case "agent":
 		return cmdAgent(*cfgPath, args[1:])
 	case "backup":
@@ -378,16 +380,11 @@ func cmdArtifact(path string, args []string) error {
 
 func cmdGitea(path string, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: gitea ping|status|resync|token")
+		return fmt.Errorf("usage: gitea ping|status|resync")
 	}
 	cfg, err := config.Load(path)
 	if err != nil {
 		return err
-	}
-	// `gitea token ...` manages the credential itself, so it works even when
-	// gitea.enabled is false (you may want to store the token first).
-	if args[0] == "token" {
-		return cmdGiteaToken(cfg, args[1:])
 	}
 	if !cfg.Gitea.Enabled {
 		return fmt.Errorf("Gitea integration is disabled (gitea.enabled=false)")
@@ -650,6 +647,16 @@ func cmdCleanup(path string, args []string) error {
 	return nil
 }
 
+// cmdGiteaTokenCmd loads the configuration and manages the Gitea credential.
+// It works even when gitea.enabled=false so a token can be stored first.
+func cmdGiteaTokenCmd(configPath string, args []string) error {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return err
+	}
+	return cmdGiteaToken(cfg, args)
+}
+
 // cmdGiteaToken manages the Gitea token stored as a systemd credential.
 //
 // The token is never written to the configuration file. It is encrypted with
@@ -657,7 +664,7 @@ func cmdCleanup(path string, args []string) error {
 // the unit references through LoadCredentialEncrypted.
 func cmdGiteaToken(cfg *config.Config, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: gitea token set|check|remove")
+		return fmt.Errorf("usage: gitea-token set|check|remove")
 	}
 	name := cfg.Gitea.TokenCredential
 	if name == "" {
@@ -667,7 +674,7 @@ func cmdGiteaToken(cfg *config.Config, args []string) error {
 
 	switch args[0] {
 	case "set":
-		fs := flag.NewFlagSet("gitea token set", flag.ContinueOnError)
+		fs := flag.NewFlagSet("gitea-token set", flag.ContinueOnError)
 		cred := fs.String("credential", name, "credential name used by the systemd unit")
 		noTPM := fs.Bool("no-tpm2", false, "encrypt with the host key only (no TPM2)")
 		tokenFile := fs.String("file", "", "read the token from this file instead of prompting")
@@ -715,7 +722,7 @@ func cmdGiteaToken(cfg *config.Config, args []string) error {
 		fmt.Printf("       LoadCredentialEncrypted=-%s:%s\n", *cred, dest)
 		fmt.Printf("  3. Restart and verify:\n")
 		fmt.Printf("       sudo systemctl restart ai-task-bridge\n")
-		fmt.Printf("       sudo ai-task-bridge-cli gitea token check\n")
+		fmt.Printf("       sudo ai-task-bridge-cli gitea-token check\n")
 		return nil
 
 	case "check":
@@ -724,7 +731,7 @@ func cmdGiteaToken(cfg *config.Config, args []string) error {
 		}
 		dest := filepath.Join(dir, name)
 		if _, err := os.Stat(dest); err != nil {
-			return fmt.Errorf("credential not found: %s (run 'gitea token set')", dest)
+			return fmt.Errorf("credential not found: %s (run 'gitea-token set')", dest)
 		}
 		// Decrypt via systemd-creds (works both with TPM2 and host keys).
 		dec := exec.Command("systemd-creds", "decrypt", "--name="+name, dest, "-")
@@ -765,7 +772,7 @@ func cmdGiteaToken(cfg *config.Config, args []string) error {
 		fmt.Printf("Removed %s\n", dest)
 		return nil
 	}
-	return fmt.Errorf("usage: gitea token set|check|remove")
+	return fmt.Errorf("usage: gitea-token set|check|remove")
 }
 
 // credentialDir returns the directory holding encrypted credentials.

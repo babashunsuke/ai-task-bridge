@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,7 +24,67 @@ var version = "0.1.0"
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
+		printHint(err, cfgPathFromArgs())
 		os.Exit(1)
+	}
+}
+
+// cfgPathFromArgs extracts --config from argv for use in hints.
+func cfgPathFromArgs() string {
+	for i, a := range os.Args[1:] {
+		if a == "--config" || a == "-config" {
+			if i+2 < len(os.Args) {
+				return os.Args[i+2]
+			}
+		}
+		if v, ok := strings.CutPrefix(a, "--config="); ok {
+			return v
+		}
+	}
+	return "/etc/ai-task-bridge/config.yaml"
+}
+
+// printHint writes actionable next steps to stderr so that `systemctl status`
+// and `journalctl -u ai-task-bridge` show what to fix.
+func printHint(err error, cfgPath string) {
+	msg := err.Error()
+	hint := ""
+	switch {
+	case strings.Contains(msg, "Credential") && strings.Contains(msg, "was not found"),
+		strings.Contains(msg, "cannot obtain the Gitea token"):
+		hint = "The Gitea token is not registered.\n" +
+			"  Either store it (encrypted, recommended):\n" +
+			"    sudo ai-task-bridge-cli --config " + cfgPath + " gitea-token set\n" +
+			"  or disable Gitea for now:\n" +
+			"    set gitea.enabled: false in " + cfgPath
+	case strings.Contains(msg, "cannot read the configuration file"):
+		hint = "The configuration file is missing.\n" +
+			"  Install the sample: sudo cp /usr/share/doc/ai-task-bridge/examples/config.yaml.example " + cfgPath + "\n" +
+			"  then edit it for your environment."
+	case strings.Contains(msg, "cannot parse the configuration file"):
+		hint = "The configuration file is invalid (unknown key, wrong type, or bad YAML).\n" +
+			"  Check it with: sudo ai-task-bridge-cli --config " + cfgPath + " config validate\n" +
+			"  Compare with the current template:\n" +
+			"    diff -u " + cfgPath + " /usr/share/doc/ai-task-bridge/examples/config.yaml.example"
+	case strings.Contains(msg, "address already in use"):
+		hint = "The listen address is already taken by another process.\n" +
+			"  Find it:  sudo ss -tlnp | grep ':8140'\n" +
+			"  Change server.listen in " + cfgPath + " (the default port is 8140)."
+	case strings.Contains(msg, "permission denied"):
+		hint = "A file or directory is not accessible to the ai-task-bridge user.\n" +
+			"  Check ownership: sudo ls -l /var/lib/ai-task-bridge /srv/ai-task-exchange\n" +
+			"  Expected owner: ai-task-bridge:ai-task-bridge (0750)."
+	case strings.Contains(msg, "cannot connect to SQLite"), strings.Contains(msg, "cannot open SQLite"):
+		hint = "The database could not be opened.\n" +
+			"  Check the path and permissions: sudo ls -l /var/lib/ai-task-bridge\n" +
+			"  Initialise it: sudo ai-task-bridge-cli --config " + cfgPath + " db migrate"
+	}
+	if hint == "" {
+		hint = "Check the service log for details: sudo journalctl -u ai-task-bridge -n 50"
+	}
+	fmt.Fprintln(os.Stderr, "\nhint:")
+	for _, line := range strings.Split(strings.TrimRight(hint, "\n"), "\n") {
+		fmt.Fprintln(os.Stderr, "  "+line)
 	}
 }
 

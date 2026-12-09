@@ -39,12 +39,12 @@ func TestGiteaTokenRequiresRoot(t *testing.T) {
 	}
 	cfgPath := writeConfig(t)
 	for _, sub := range []string{"set", "check", "remove"} {
-		err := run([]string{"--config", cfgPath, "gitea", "token", sub})
+		err := run([]string{"--config", cfgPath, "gitea-token", sub})
 		if err == nil {
-			t.Fatalf("gitea token %s should fail without root", sub)
+			t.Fatalf("gitea-token %s should fail without root", sub)
 		}
 		if !strings.Contains(err.Error(), "root") {
-			t.Fatalf("gitea token %s: unexpected error: %v", sub, err)
+			t.Fatalf("gitea-token %s: unexpected error: %v", sub, err)
 		}
 	}
 }
@@ -52,11 +52,11 @@ func TestGiteaTokenRequiresRoot(t *testing.T) {
 // TestGiteaTokenUsage verifies the argument handling of the token subcommand.
 func TestGiteaTokenUsage(t *testing.T) {
 	cfgPath := writeConfig(t)
-	err := run([]string{"--config", cfgPath, "gitea", "token"})
+	err := run([]string{"--config", cfgPath, "gitea-token"})
 	if err == nil || !strings.Contains(err.Error(), "usage") {
 		t.Fatalf("expected a usage error, got %v", err)
 	}
-	err = run([]string{"--config", cfgPath, "gitea", "token", "bogus"})
+	err = run([]string{"--config", cfgPath, "gitea-token", "bogus"})
 	if err == nil || !strings.Contains(err.Error(), "usage") {
 		t.Fatalf("expected a usage error for an unknown subcommand, got %v", err)
 	}

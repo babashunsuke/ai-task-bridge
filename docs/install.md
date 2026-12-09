@@ -153,14 +153,14 @@ Gitea でトークンを発行したら(Settings → Applications → Generate N
 スコープは **`write:issue`** のみ)、1コマンドで登録できます。
 
 ```bash
-sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml gitea token set
+sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml gitea-token set
 #   → トークンの入力が求められます(入力は画面に表示されません)
 ```
 
 これだけで暗号化(TPM2)と配置が完了します。続けて確認してください。
 
 ```bash
-sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml gitea token check
+sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml gitea-token check
 #   OK: decrypted /etc/credstore.encrypted/gitea_token (length 40)
 #   OK: authenticated to http://gitea.example.internal:3000
 ```
@@ -183,12 +183,12 @@ sudo systemctl status ai-task-bridge
 
 | コマンド | 内容 |
 |---|---|
-| `gitea token set` | トークンを暗号化して登録(入力は非表示) |
-| `gitea token set --no-tpm2` | TPM2 が使えない環境向け(host 鍵で暗号化) |
-| `gitea token set --file PATH` | ファイルからトークンを読む(非対話・自動化向け) |
-| `gitea token set --credential NAME` | Credential 名を変更する(既定 `gitea_token`) |
-| `gitea token check` | 復号できるか、Gitea に認証できるかを確認 |
-| `gitea token remove` | 登録したトークンを削除 |
+| `gitea-token set` | トークンを暗号化して登録(入力は非表示) |
+| `gitea-token set --no-tpm2` | TPM2 が使えない環境向け(host 鍵で暗号化) |
+| `gitea-token set --file PATH` | ファイルからトークンを読む(非対話・自動化向け) |
+| `gitea-token set --credential NAME` | Credential 名を変更する(既定 `gitea_token`) |
+| `gitea-token check` | 復号できるか、Gitea に認証できるかを確認 |
+| `gitea-token remove` | 登録したトークンを削除 |
 
 > `CREDENTIALS_DIRECTORY` は systemd が自動で設定するため、手動設定は不要です。
 > `--with-key=host+tpm2` で暗号化したファイルはそのマシンでのみ復号できます。
@@ -266,9 +266,45 @@ sudo ./scripts/uninstall.sh --purge  # データ・ユーザーも削除
 
 | 症状 | 確認点 |
 |---|---|
-| 起動しない | `journalctl -u ai-task-bridge -n 100`。設定検証・DB パス権限 |
+| 起動しない | `sudo systemctl status ai-task-bridge` の `hint:` を読む(原因と対処が出ます)。詳細は `journalctl -u ai-task-bridge -n 100` |
 | `Credential "gitea_token" が見つかりません` | `/etc/credstore.encrypted/gitea_token` と `LoadCredentialEncrypted` 名 |
 | 401 | クライアントのトークン。`agent list` で有効か |
 | 403 | ロール/プロジェクト権限 |
 | Gitea 同期失敗 | `gitea status` → `gitea ping` → `gitea resync` |
 | ストレージ容量超過 | `status` の `storage_used_bytes`/`storage_free_bytes` |
+
+## 11. 起動しないときの読み方
+
+設定不足や環境の問題でサービスが起動しない場合、**原因と対処が `hint:` として表示されます**。
+
+```bash
+sudo systemctl status ai-task-bridge
+#   ...
+#   error: cannot obtain the Gitea token: Credential "gitea_token" was not found...
+#
+#   hint:
+#     The Gitea token is not registered.
+#       Either store it (encrypted, recommended):
+#         sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml gitea-token set
+#       or disable Gitea for now:
+#         set gitea.enabled: false in /etc/ai-task-bridge/config.yaml
+```
+
+`systemctl status` で切れている場合はジャーナルで確認します。
+
+```bash
+sudo journalctl -u ai-task-bridge -n 30 --no-pager
+```
+
+### 表示される hint の一覧
+
+| 症状 | 表示されるヒントの要点 |
+|---|---|
+| Gitea トークン未登録 | `gitea-token set` で登録する、または `gitea.enabled: false` にする |
+| 設定ファイルが無い | サンプルをコピーして編集する |
+| 設定が不正(未知キー等) | `config validate` と `diff` で現行版と比較する |
+| ポートが使用中 | `ss -tlnp` で確認し `server.listen` を変更する |
+| 権限エラー | `/var/lib/ai-task-bridge` と `/srv/ai-task-exchange` の所有者を確認 |
+| DB を開けない | `db migrate` を実行する |
+
+どのパターンにも当てはまらない場合は、`sudo journalctl -u ai-task-bridge -n 50` を確認するよう案内が出ます。
