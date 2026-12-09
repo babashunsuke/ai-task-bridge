@@ -20,7 +20,7 @@ sudo ai-task-bridge-cli --config $CONF status
 #   tasks_total / tasks_queued / tasks_active
 #   gitea_enabled / gitea_pending / gitea_failed
 #   storage_used_bytes / storage_free_bytes
-curl -s http://127.0.0.1:8080/healthz
+curl -s http://127.0.0.1:8140/healthz
 ```
 
 ## 3. タスク監視
@@ -85,7 +85,7 @@ sudo cp /var/backups/ai-task-bridge/ai-task-bridge-YYYYMMDDHHMMSS.db \
 sudo chown ai-task-bridge:ai-task-bridge /var/lib/ai-task-bridge/bridge.db
 sudo rm -f /var/lib/ai-task-bridge/bridge.db-wal /var/lib/ai-task-bridge/bridge.db-shm
 sudo systemctl start ai-task-bridge
-curl -s http://127.0.0.1:8080/healthz
+curl -s http://127.0.0.1:8140/healthz
 ```
 
 ## 7. エージェント・トークン管理

@@ -85,4 +85,4 @@ echo
 echo "インストール完了。以下で起動してください:"
 echo "  sudo systemctl start ai-task-bridge"
 echo "  sudo systemctl status ai-task-bridge"
-echo "  curl http://127.0.0.1:8080/healthz"
+echo "  curl http://127.0.0.1:8140/healthz"

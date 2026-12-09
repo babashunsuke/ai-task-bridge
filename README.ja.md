@@ -55,7 +55,7 @@ make build cli
 
 # ローカル確認
 cat > /tmp/atb.yaml <<'EOF'
-server: { listen: "127.0.0.1:8080", mcp_path: "/mcp" }
+server: { listen: "127.0.0.1:8140", mcp_path: "/mcp" }
 database: { path: "/tmp/atb/bridge.db" }
 storage: { root: "/tmp/atb/exchange" }
 gitea: { enabled: false }
@@ -70,7 +70,7 @@ EOF
 ./bin/ai-task-bridge-cli --config /tmp/atb.yaml agent add \
   --id sample-worker-agent --role worker --projects sample-product
 ./bin/ai-task-bridge --config /tmp/atb.yaml &
-curl -s http://127.0.0.1:8080/healthz
+curl -s http://127.0.0.1:8140/healthz
 ```
 
 本番インストールは `docs/install.md`、AI クライアント設定は `docs/mcp-clients/` を参照。

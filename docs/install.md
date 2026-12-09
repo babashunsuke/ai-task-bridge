@@ -105,7 +105,7 @@ sudo ./scripts/install.sh ./bin/ai-task-bridge ./bin/ai-task-bridge-cli ./config
 
 `/etc/ai-task-bridge/config.yaml` を編集します。最低限:
 
-- `server.listen`: リバースプロキシ背後なら `127.0.0.1:8080`
+- `server.listen`: リバースプロキシ背後なら `127.0.0.1:8140`
 - `database.path`: 既定 `/var/lib/ai-task-bridge/bridge.db`
 - `storage.root`: 既定 `/srv/ai-task-exchange`
 - `gitea.url` / `gitea.enabled`
@@ -162,7 +162,7 @@ sudo ai-task-bridge-cli --config $CONF agent add \
 ```bash
 sudo systemctl start ai-task-bridge
 sudo systemctl status ai-task-bridge
-curl -s http://127.0.0.1:8080/healthz     # {"status":"ok",...}
+curl -s http://127.0.0.1:8140/healthz     # {"status":"ok",...}
 sudo journalctl -u ai-task-bridge -n 50
 ```
 

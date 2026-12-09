@@ -158,7 +158,7 @@ func Load(path string) (*Config, error) {
 
 func (c *Config) applyDefaults() {
 	if c.Server.Listen == "" {
-		c.Server.Listen = "127.0.0.1:8080"
+		c.Server.Listen = "127.0.0.1:8140"
 	}
 	if c.Server.MCPPath == "" {
 		c.Server.MCPPath = "/mcp"

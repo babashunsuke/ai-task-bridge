@@ -7,7 +7,7 @@
 # 配置先の例: /etc/ai-task-bridge/config.yaml
 
 server:
-  listen: "127.0.0.1:8080"            # 必須: 待ち受けアドレス
+  listen: "127.0.0.1:8140"            # 必須: 待ち受けアドレス(8080 等は衝突しやすいので 8140 を既定に)
 
 database:
   path: "/var/lib/ai-task-bridge/bridge.db"   # 必須: SQLite ファイル

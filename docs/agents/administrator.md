@@ -22,7 +22,7 @@ ls -l /etc/credstore.encrypted/gitea_token   # 0600 root:root
 # 5. 起動
 sudo systemctl start ai-task-bridge
 sudo systemctl status ai-task-bridge
-curl http://127.0.0.1:8080/healthz
+curl http://127.0.0.1:8140/healthz
 ```
 
 ## 2. 認証情報(トークン)の発行・更新
@@ -159,7 +159,7 @@ sqlite3 /var/lib/ai-task-bridge/bridge.db \
 ## 9. TLS / リバースプロキシ
 
 `deploy/caddy/Caddyfile.example` を参照。Caddy は既存設定に追記もしくは専用サイトとして追加し、
-`127.0.0.1:8080` へリバースプロキシします。アクセス元は LAN/VPN に限定してください。
+`127.0.0.1:8140` へリバースプロキシします。アクセス元は LAN/VPN に限定してください。
 
 ## 10. セキュリティ運用チェックリスト
 
