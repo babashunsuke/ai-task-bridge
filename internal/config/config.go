@@ -129,13 +129,15 @@ type RetentionConfig struct {
 	BackupDir    string `yaml:"backup_dir"`
 }
 
+// AuthConfig は認証情報の供給方法に関する設定です。
+//
+// 秘密情報は設定ファイルに書かず、systemd Credentials で渡します。
+// systemd は復号した Credential を /run/credentials/<unit>/ に置き、
+// 環境変数 CREDENTIALS_DIRECTORY をそのパスに設定します(手動設定は不要)。
+// サーバは $CREDENTIALS_DIRECTORY/<credential名> を読みます。
+// systemd を使わない開発時のみ、環境変数 AI_TASK_BRIDGE_<名前(大文字)> で渡せます。
 type AuthConfig struct {
-	// TokenFile はトークン→エージェント対応表(YAML)。DB の agents テーブルが正本。
-	TokenFile string `yaml:"token_file"`
-	// CredentialPrefix は systemd Credentials 名の接頭辞。
-	CredentialPrefix string `yaml:"credential_prefix"`
-	// CredentialsDir は systemd の $CREDENTIALS_DIRECTORY 相当。
-	CredentialsDir string `yaml:"credentials_directory"`
+	// (現在この構造体に設定項目はありません。将来の OAuth 等の拡張用に残しています。)
 }
 
 type LimitsConfig struct {
@@ -272,16 +274,6 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Retention.BackupDir == "" {
 		c.Retention.BackupDir = "/var/backups/ai-task-bridge"
-	}
-	if c.Auth.CredentialPrefix == "" {
-		c.Auth.CredentialPrefix = "ai-task-bridge-"
-	}
-	if c.Auth.CredentialsDir == "" {
-		if d := os.Getenv("CREDENTIALS_DIRECTORY"); d != "" {
-			c.Auth.CredentialsDir = d
-		} else {
-			c.Auth.CredentialsDir = "/etc/credstore"
-		}
 	}
 	if c.Limits.MaxTitleLen == 0 {
 		c.Limits.MaxTitleLen = 300

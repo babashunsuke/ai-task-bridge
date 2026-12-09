@@ -19,8 +19,16 @@ RestartSec=5s
 #   (標準入力からトークンを渡す)
 # TPM2 暗号化:
 #   sudo systemd-creds encrypt --with-key=host+tpm2 --name=gitea_token <token file> /etc/credstore.encrypted/gitea_token
-# サーバは $CREDENTIALS_DIRECTORY/gitea_token を読む。
-LoadCredentialEncrypted=gitea_token:/etc/credstore.encrypted/gitea_token
+#
+# 先頭の "-" は「ファイルが無ければスキップ」の意味です。
+# これにより Gitea を使わない / トークン未登録でもサービスは起動します。
+# (gitea.enabled=true でトークンが無い場合、アプリ側が明確なエラーを返します)
+#
+# CREDENTIALS_DIRECTORY は systemd が自動で用意するため、手動で設定する必要はありません。
+# systemd は復号した Credential を /run/credentials/<unit>/ に置き、
+# 環境変数 CREDENTIALS_DIRECTORY をそのパスに設定します。
+# サーバは $CREDENTIALS_DIRECTORY/gitea_token を読みます。
+LoadCredentialEncrypted=-gitea_token:/etc/credstore.encrypted/gitea_token
 
 # --- ファイルシステム保護 ---
 # 設定・DB・成果物のみ書き込みを許可する

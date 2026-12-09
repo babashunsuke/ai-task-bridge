@@ -18,8 +18,10 @@
 
 * 方式: クライアントごとの Bearer トークン(`Authorization: Bearer` / `X-API-Key`)。
 * 保存: `agents.token_sha256`(SHA-256 hex)。平文・可逆暗号は保存しない。
-* 供給: `systemd LoadCredentialEncrypted` の `$CREDENTIALS_DIRECTORY`、設定の
-  `auth.credentials_directory`、環境変数 `AI_TASK_BRIDGE_<NAME>` の順に探索する。
+* 供給: systemd の `LoadCredentialEncrypted` で登録した Credential を
+  `$CREDENTIALS_DIRECTORY/<名前>` から読む。`CREDENTIALS_DIRECTORY` は
+  systemd が自動設定するため、**手動で環境変数を設定する必要はない**。
+  開発環境(systemd を使わない場合)に限り、環境変数 `AI_TASK_BRIDGE_<名前(大文字)>` でも渡せる。
 * 比較: DB 検索一致後、定数時間比較(`crypto/subtle`)で再確認。
 * 失効: `agents.enabled=0` で即時拒否。ローテーションは `agent add` で上書き。
 * 将来拡張: `AuthMiddleware` が Principal をコンテキストに載せる構造のため、
@@ -68,7 +70,9 @@
 - `MemoryDenyWriteExecute`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`
 - `SystemCallFilter=@system-service`、`CapabilityBoundingSet=`(全ケイパビリティ剥奪)
 - `ReadWritePaths` で書き込み先を限定
-- `LoadCredentialEncrypted=gitea_token` → `$CREDENTIALS_DIRECTORY/gitea_token`
+- `LoadCredentialEncrypted=-gitea_token:/etc/credstore.encrypted/gitea_token`
+  → systemd が復号して `/run/credentials/<unit>/gitea_token` に置き、
+  `CREDENTIALS_DIRECTORY` を自動設定する(先頭の `-` は「無ければスキップ」)
 
 TPM2 を使う場合:
 ```

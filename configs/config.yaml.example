@@ -36,12 +36,21 @@ storage:
   max_total_bytes: 107374182400     # 100GiB (ストレージ全体の上限, 0 で無制限)
 
 # [任意] Gitea 連携(既定: 無効)
-#   enabled=true のとき url と token_credential が必須になります。
+#   enabled=true のとき url が必要です。
 gitea:
   enabled: true
   url: "http://gitea.example.internal:3000"
-  # systemd の LoadCredentialEncrypted で渡す Credential 名。
-  # 値は $CREDENTIALS_DIRECTORY/gitea_token から読む(設定ファイルには書かない)。
+  # トークンの「名前」を指定します。トークン本体は設定ファイルに書きません。
+  #
+  # 供給方法(systemd を使う場合):
+  #   1) トークンを暗号化して Credential として登録する
+  #        echo -n '<TOKEN>' | sudo systemd-creds encrypt --name=gitea_token \
+  #          --with-key=host+tpm2 /dev/stdin /etc/credstore.encrypted/gitea_token
+  #   2) systemd が復号して /run/credentials/<unit>/ に置き、
+  #      環境変数 CREDENTIALS_DIRECTORY を自動で設定する(手動設定は不要)
+  #   3) サーバは $CREDENTIALS_DIRECTORY/<ここで指定した名前> を読む
+  #
+  # 開発時(systemd を使わない)のみ、環境変数 AI_TASK_BRIDGE_GITEA_TOKEN で渡せます。
   token_credential: "gitea_token"
   sync_interval_seconds: 30
   max_attempts: 20
@@ -131,12 +140,9 @@ retention:
   artifact_days: 180
   backup_dir: "/var/backups/ai-task-bridge"
 
-# [任意] 認証情報の読み込み先(既定値あり)
-auth:
-  # トークンは SQLite の agents テーブルに SHA-256 で保存される。
-  # ここには秘密情報ではなく保存場所だけを指定する。
-  credentials_directory: "/etc/credstore"
-  credential_prefix: "ai-task-bridge-"
+# 認証情報(クライアントの API トークン)は SQLite の agents テーブルに
+# SHA-256 で保存されます。設定ファイルには書きません。
+# 発行: sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml agent add ...
 
 # [任意] 入力長とページネーションの上限(既定値あり)
 limits:

@@ -60,9 +60,10 @@ func NewLogger(level, format string, w *os.File) *slog.Logger {
 	return slog.New(h)
 }
 
-// ResolveCredential は systemd Credentials またはファイルから秘密情報を読みます。
+// ResolveCredential は systemd Credentials($CREDENTIALS_DIRECTORY)または
+// 環境変数(AI_TASK_BRIDGE_<名前>)から秘密情報を読みます。
 // 設定ファイルに秘密情報そのものを書かせないための経路です。
-func ResolveCredential(cfg *config.Config, name string) (string, error) {
+func ResolveCredential(name string) (string, error) {
 	// 1. $CREDENTIALS_DIRECTORY/<name>
 	if dir := os.Getenv("CREDENTIALS_DIRECTORY"); dir != "" {
 		p := dir + "/" + name
@@ -70,19 +71,14 @@ func ResolveCredential(cfg *config.Config, name string) (string, error) {
 			return strings.TrimSpace(string(b)), nil
 		}
 	}
-	// 2. 設定の credentials_directory/<name>
-	if cfg.Auth.CredentialsDir != "" {
-		p := cfg.Auth.CredentialsDir + "/" + name
-		if b, err := os.ReadFile(p); err == nil {
-			return strings.TrimSpace(string(b)), nil
-		}
-	}
-	// 3. 環境変数 (AI_TASK_BRIDGE_<NAME 大文字>)
+	// 2. 環境変数 (AI_TASK_BRIDGE_<NAME 大文字>) — systemd を使わない開発時のみ
 	envKey := "AI_TASK_BRIDGE_" + strings.ToUpper(name)
 	if v := os.Getenv(envKey); v != "" {
 		return strings.TrimSpace(v), nil
 	}
-	return "", fmt.Errorf("Credential %q が見つかりません(systemd LoadCredential か %s を設定してください)",
+	return "", fmt.Errorf(
+		"Credential %q が見つかりません。"+
+			"systemd の LoadCredentialEncrypted で登録するか、開発時のみ環境変数 %s を設定してください",
 		name, envKey)
 }
 
@@ -105,7 +101,7 @@ func Build(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, 
 	var giteaClient *gitea.Client
 	var svc gitea.TicketService
 	if cfg.Gitea.Enabled {
-		token, err := ResolveCredential(cfg, cfg.Gitea.TokenCredential)
+		token, err := ResolveCredential(cfg.Gitea.TokenCredential)
 		if err != nil {
 			db.Close()
 			return nil, fmt.Errorf("Gitea トークンを取得できません: %w", err)
