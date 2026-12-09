@@ -1,6 +1,6 @@
 [Unit]
 Description=AI Task Bridge (AI エージェント間の作業連携 MCP サーバ)
-Documentation=file:///usr/local/share/doc/ai-task-bridge/README.md
+Documentation=file:///usr/share/doc/ai-task-bridge/README.md
 After=network-online.target
 Wants=network-online.target
 
@@ -9,7 +9,7 @@ Type=simple
 User=ai-task-bridge
 Group=ai-task-bridge
 
-ExecStart=/usr/local/bin/ai-task-bridge --config /etc/ai-task-bridge/config.yaml
+ExecStart=/usr/bin/ai-task-bridge --config /etc/ai-task-bridge/config.yaml
 Restart=on-failure
 RestartSec=5s
 

@@ -1,7 +1,7 @@
 BINARY      := bin/ai-task-bridge
 CLI_BINARY  := bin/ai-task-bridge-cli
 GO          := go
-VERSION     ?= 0.1.0
+VERSION     ?= 0.1.1
 LDFLAGS     := -s -w -X main.version=$(VERSION)
 DIST_DIR    := dist
 PKG_NAME    := ai-task-bridge
@@ -56,13 +56,23 @@ deb: build cli
 	nfpm package --config nfpm.yaml --packager deb --target $(DIST_DIR)/
 	@echo "生成しました:"; ls -l $(DIST_DIR)/*.deb
 
-# 生成した DEB の内容確認
+# 生成した DEB の内容確認 + ユニットの ExecStart が実在するか検証
 deb-verify:
 	@f=$$(ls $(DIST_DIR)/*.deb 2>/dev/null | head -1); \
 	test -n "$$f" || { echo "DEB がありません。先に make deb" >&2; exit 1; }; \
 	dpkg-deb --info "$$f"; \
 	echo "==== 収録ファイル ===="; \
-	dpkg-deb --contents "$$f"
+	dpkg-deb --contents "$$f"; \
+	echo "==== ExecStart / Documentation の整合性 ===="; \
+	tmp=$$(mktemp -d); dpkg-deb -x "$$f" "$$tmp"; \
+	exec_path=$$(grep -oP '^ExecStart=\K\S+' deploy/systemd/ai-task-bridge.service); \
+	doc_path=$$(grep -oP '^Documentation=file://\K\S+' deploy/systemd/ai-task-bridge.service); \
+	rc=0; \
+	if [ -x "$$tmp$$exec_path" ]; then echo "OK  ExecStart      $$exec_path"; \
+	  else echo "NG  ExecStart      $$exec_path (パッケージ内に無い)"; rc=1; fi; \
+	if [ -f "$$tmp$$doc_path" ]; then echo "OK  Documentation  $$doc_path"; \
+	  else echo "NG  Documentation  $$doc_path (パッケージ内に無い)"; rc=1; fi; \
+	rm -rf "$$tmp"; exit $$rc
 
 # 開発用: ローカルでサーバを起動する(設定は環境変数 CONFIG で指定)
 CONFIG ?= /tmp/ai-task-bridge-dev/config.yaml

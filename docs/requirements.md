@@ -567,9 +567,9 @@ Ubuntu上でsystemdサービスとして動作するようにしてください�
 
 サービス名は `ai-task-bridge.service` とします。
 
-配置先の例：
+配置先の例(本実装の DEB パッケージでは FHS に合わせ `/usr/bin/` に配置):
 
-- 実行ファイル：/usr/local/bin/ai-task-bridge
+- 実行ファイル:/usr/bin/ai-task-bridge(スクリプト運用時は /usr/local/bin/ も可)
 - 設定：/etc/ai-task-bridge/
 - 暗号化Credentials：/etc/credstore.encrypted/
 - SQLite：/var/lib/ai-task-bridge/

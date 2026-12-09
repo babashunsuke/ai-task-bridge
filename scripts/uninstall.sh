@@ -39,7 +39,7 @@ if systemctl list-unit-files | grep -q '^ai-task-bridge.service'; then
 fi
 
 echo "== 2. 実行ファイルの削除 =="
-rm -f /usr/local/bin/ai-task-bridge /usr/local/bin/ai-task-bridge-cli
+rm -f /usr/bin/ai-task-bridge /usr/bin/ai-task-bridge-cli
 
 echo "== 3. 設定の削除 =="
 if [[ -f /etc/ai-task-bridge/config.yaml ]]; then

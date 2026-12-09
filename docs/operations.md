@@ -70,7 +70,7 @@ sudo rsync -a --delete /srv/ai-task-exchange/ /backup/ai-task-exchange/
 
 日次 cron の例(`/etc/cron.d/ai-task-bridge`):
 ```
-15 3 * * * root /usr/local/bin/ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml backup >/dev/null 2>&1
+15 3 * * * root /usr/bin/ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml backup >/dev/null 2>&1
 30 3 * * * root rsync -a --delete /srv/ai-task-exchange/ /backup/ai-task-exchange/
 ```
 

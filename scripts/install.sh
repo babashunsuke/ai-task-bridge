@@ -35,8 +35,11 @@ install -d -m 0750 -o root -g "$SERVICE_USER" /etc/ai-task-bridge
 install -d -m 0700 -o root -g root /etc/credstore.encrypted
 
 echo "== 4. 実行ファイルの配置 =="
-install -m 0755 -o root -g root "$BIN_SRC" /usr/local/bin/ai-task-bridge
-install -m 0755 -o root -g root "$CLI_SRC" /usr/local/bin/ai-task-bridge-cli
+install -m 0755 -o root -g root "$BIN_SRC" /usr/bin/ai-task-bridge
+install -m 0755 -o root -g root "$CLI_SRC" /usr/bin/ai-task-bridge-cli
+install -d -m 0755 /usr/share/doc/ai-task-bridge
+install -m 0644 README.md /usr/share/doc/ai-task-bridge/README.md
+cp -r docs /usr/share/doc/ai-task-bridge/
 
 echo "== 5. 設定ファイルの配置 =="
 if [[ -f /etc/ai-task-bridge/config.yaml ]]; then
@@ -53,9 +56,9 @@ systemctl daemon-reload
 echo "== 7. DB の初期化 =="
 if command -v setpriv &>/dev/null; then
   setpriv --reuid="$SERVICE_USER" --regid="$SERVICE_USER" --clear-groups \
-    /usr/local/bin/ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml db migrate
+    /usr/bin/ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml db migrate
 else
-  sudo -u "$SERVICE_USER" /usr/local/bin/ai-task-bridge-cli \
+  sudo -u "$SERVICE_USER" /usr/bin/ai-task-bridge-cli \
     --config /etc/ai-task-bridge/config.yaml db migrate
 fi
 

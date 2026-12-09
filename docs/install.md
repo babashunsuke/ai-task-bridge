@@ -91,7 +91,7 @@ sudo ./scripts/install.sh ./bin/ai-task-bridge ./bin/ai-task-bridge-cli ./config
 1. 専用システムユーザー `ai-task-bridge` 作成(ログイン不可)
 2. `/var/lib/ai-task-bridge`, `/srv/ai-task-exchange`, `/var/backups/ai-task-bridge`,
    `/etc/ai-task-bridge`, `/etc/credstore.encrypted` 作成
-3. 実行ファイルを `/usr/local/bin/` へ配置
+3. 実行ファイルを `/usr/bin/` へ配置(doc は `/usr/share/doc/ai-task-bridge/`)
 4. 設定サンプルを `/etc/ai-task-bridge/config.yaml` へ配置(既存は保持)
 5. systemd ユニット配置 + `daemon-reload`
 6. DB マイグレーション実行
