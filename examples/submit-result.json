@@ -1,0 +1,39 @@
+{
+  "name": "submit_result",
+  "arguments": {
+    "task_id": "TASK-000001",
+    "lease_id": "<claim_task で得た lease_id>",
+    "summary": "5分で録画が停止する事象を再現した",
+    "repro_status": "reproduced",
+    "environment": {
+      "os": "Ubuntu 24.04.5 LTS",
+      "software_versions": "sample-product 2.3.0", ffmpeg 6.1",
+      "git_commit": "abc1234",
+      "host": "sample-worker"
+    },
+    "tests_performed": [
+      { "name": "10分連続録画", "executed": true, "result": "failed", "detail": "5:12 で停止" },
+      { "name": "24時間連続録画", "executed": false }
+    ],
+    "reproduction": {
+      "steps": ["カメラ接続", "録画開始", "5分待機"],
+      "expected": "録画が継続する",
+      "actual": "約5分で録画が停止する",
+      "reproduction_count": 3,
+      "passed": 1,
+      "failed": 1,
+      "cause_candidates": ["RTSP keepalive が送信されていない"],
+      "related_source_code": ["internal/recorder/rtsp.go:120"],
+      "proposed_fix": "RTSP OPTIONS を30秒間隔で送信する",
+      "remaining_issues": ["長時間録画の検証は未実施"],
+      "not_executed_tests": ["24時間連続録画"]
+    },
+    "facts": [
+      { "statement": "約5分で停止する", "verified": true, "evidence": "recorder.log" }
+    ],
+    "assumptions": [
+      { "statement": "NIC のドライバ問題の可能性もある", "verified": false }
+    ],
+    "artifacts": []
+  }
+}

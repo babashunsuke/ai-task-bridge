@@ -1,0 +1,35 @@
+# ビルド成果物
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+
+# 実行時データ・ローカル設定(秘密情報を含みうる)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+config.yaml
+!configs/config.yaml.example
+.env
+.env.*
+credentials/
+credstore*/
+
+# ローカル作業用
+/tmp/
+*.local.yaml
+*.local.json
+.pi/
+.hermes/
+.DS_Store
+.vscode/
+.idea/
+
+# テスト出力(任意でコミットする場合は下の行を削除)
+tests/results/
+
+# 社内仕様書(リポジトリには含めない)
+/doc/

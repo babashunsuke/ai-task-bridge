@@ -1,0 +1,68 @@
+[Unit]
+Description=AI Task Bridge (AI エージェント間の作業連携 MCP サーバ)
+Documentation=file:///usr/local/share/doc/ai-task-bridge/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ai-task-bridge
+Group=ai-task-bridge
+
+ExecStart=/usr/local/bin/ai-task-bridge --config /etc/ai-task-bridge/config.yaml
+Restart=on-failure
+RestartSec=5s
+
+# --- Credentials (秘密情報はここから読む。設定ファイルには書かない) ---
+# 平文 (テスト用):
+#   sudo systemd-creds encrypt --name=gitea_token /dev/stdin /etc/credstore.encrypted/gitea_token
+#   (標準入力からトークンを渡す)
+# TPM2 暗号化:
+#   sudo systemd-creds encrypt --with-key=host+tpm2 --name=gitea_token <token file> /etc/credstore.encrypted/gitea_token
+# サーバは $CREDENTIALS_DIRECTORY/gitea_token を読む。
+LoadCredentialEncrypted=gitea_token:/etc/credstore.encrypted/gitea_token
+
+# --- ファイルシステム保護 ---
+# 設定・DB・成果物のみ書き込みを許可する
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+
+ReadWritePaths=/var/lib/ai-task-bridge /srv/ai-task-exchange /var/backups/ai-task-bridge
+ReadOnlyPaths=/etc/ai-task-bridge
+
+# --- リソース制限 ---
+MemoryMax=1G
+TasksMax=256
+LimitNOFILE=8192
+
+# --- ログ ---
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ai-task-bridge
+
+StateDirectory=ai-task-bridge
+StateDirectoryMode=0750
+
+[Install]
+WantedBy=multi-user.target

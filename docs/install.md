@@ -1,0 +1,212 @@
+# インストール手順書
+
+対象: Ubuntu 24.04 LTS / 26.04 LTS (amd64)、配置先の例: `sample-host-01` (Intel N100 相当の省電力 x86 マシン)
+
+## 0. 前提確認
+
+```bash
+uname -m                      # x86_64 であること
+cat /etc/os-release | head -2 # Ubuntu 24.04 / 26.04
+```
+
+### Go のバージョンについて(重要)
+
+* 本プロジェクトの `go.mod` は `go 1.26.0` を要求します
+  (依存の `modernc.org/sqlite` と `golang.org/x/sys` が Go 1.26 以上を要求するため)。
+* Go 1.25 以前の環境では、ビルド時に Go ツールチェーンが自動ダウンロードされます
+  (Go 1.21+ の toolchain 機能。要インターネット接続)。
+* オフラインビルドが必要な場合は、事前に Go 1.26 以降をインストールしてください。
+
+確認:
+```bash
+go version   # go1.25.14 でも go1.26.0 以上でも可(自動取得)
+```
+
+## 1. ビルド
+
+```bash
+git clone https://github.com/babashunsuke/ai-task-bridge.git
+cd ai-task-bridge
+make build cli        # CGO 無効・静的リンクでビルド
+ls -l bin/            # ai-task-bridge, ai-task-bridge-cli
+```
+
+`make check` で vet + テスト(-race)も実行できます。
+
+## 2. インストール
+
+### 2-A. DEB パッケージからインストール(推奨)
+
+`make deb` で生成した `.deb` を `apt` で導入する方法です。ユーザー作成・ディレクトリ作成・
+DB 初期化・サービス有効化は `postinst` が自動で行います。
+
+```bash
+# ビルド環境側
+make deb                       # dist/ai-task-bridge_0.1.0_amd64.deb を生成
+make deb-verify                # 内容確認(任意)
+
+# 配置先ホストへ転送してインストール
+sudo apt install ./ai-task-bridge_0.1.0_amd64.deb
+#   ※ apt を使うと依存(adduser)も解決されます。dpkg -i でも可(依存が既にあれば)
+```
+
+インストールされる内容:
+
+| パス | 内容 | 種別 |
+|---|---|---|
+| `/usr/bin/ai-task-bridge`, `/usr/bin/ai-task-bridge-cli` | 実行ファイル(静的リンク) | |
+| `/etc/ai-task-bridge/config.yaml` | 設定サンプル | **conffile**(編集が保持される) |
+| `/lib/systemd/system/ai-task-bridge.service` | systemd ユニット | |
+| `/usr/share/doc/ai-task-bridge/` | README・設計/運用ドキュメント・Caddy 例・ライセンス | |
+| `/var/lib/ai-task-bridge`, `/srv/ai-task-exchange`, `/var/backups/ai-task-bridge` | ランタイム dir(所有者 `ai-task-bridge`) | |
+| `/etc/credstore.encrypted` | 暗号化 Credentials 用 dir(0700) | |
+
+インストール後の操作:
+
+```bash
+sudo vi /etc/ai-task-bridge/config.yaml
+sudo systemctl start ai-task-bridge
+sudo systemctl status ai-task-bridge
+```
+
+アンインストール:
+
+```bash
+sudo apt remove ai-task-bridge    # データ・設定は保持(設定は conffile として残る)
+sudo apt purge ai-task-bridge     # データ・ユーザー・設定も削除
+```
+
+> 注意: `prerm` はサービスを停止・無効化し、`postrm` の `purge` 時のみ
+> `/var/lib/ai-task-bridge`, `/srv/ai-task-exchange`, `/var/backups/ai-task-bridge`,
+> `/etc/credstore.encrypted/gitea_token` と専用ユーザーを削除します。
+> 成果物 `/srv/ai-task-exchange` は作業結果を含むため、purge 前に必ずバックアップしてください。
+
+### 2-B. インストールスクリプトからインストール
+
+```bash
+sudo ./scripts/install.sh ./bin/ai-task-bridge ./bin/ai-task-bridge-cli ./configs/config.yaml.example
+```
+
+スクリプトが行うこと:
+1. 専用システムユーザー `ai-task-bridge` 作成(ログイン不可)
+2. `/var/lib/ai-task-bridge`, `/srv/ai-task-exchange`, `/var/backups/ai-task-bridge`,
+   `/etc/ai-task-bridge`, `/etc/credstore.encrypted` 作成
+3. 実行ファイルを `/usr/local/bin/` へ配置
+4. 設定サンプルを `/etc/ai-task-bridge/config.yaml` へ配置(既存は保持)
+5. systemd ユニット配置 + `daemon-reload`
+6. DB マイグレーション実行
+7. サービス有効化
+
+## 3. 設定
+
+`/etc/ai-task-bridge/config.yaml` を編集します。最低限:
+
+- `server.listen`: リバースプロキシ背後なら `127.0.0.1:8080`
+- `database.path`: 既定 `/var/lib/ai-task-bridge/bridge.db`
+- `storage.root`: 既定 `/srv/ai-task-exchange`
+- `gitea.url` / `gitea.enabled`
+- `projects[]`: プロジェクトキーと Gitea リポジトリの対応
+
+検証:
+```bash
+sudo -u ai-task-bridge ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml config validate
+```
+
+## 4. Gitea トークンの登録(暗号化 Credentials)
+
+トークンは平文で設定ファイルに書かず、systemd Credentials として登録します。
+
+```bash
+# TPM2 がある場合(推奨)
+echo -n '<GITEA_TOKEN>' | sudo systemd-creds encrypt --name=gitea_token \
+  --with-key=host+tpm2 /dev/stdin /etc/credstore.encrypted/gitea_token
+
+# TPM2 が無い場合
+echo -n '<GITEA_TOKEN>' | sudo systemd-creds encrypt --name=gitea_token \
+  --with-key=host /dev/stdin /etc/credstore.encrypted/gitea_token
+
+sudo chmod 600 /etc/credstore.encrypted/gitea_token
+sudo chown root:root /etc/credstore.encrypted/gitea_token
+```
+
+Gitea 側のトークン権限は対象リポジトリの `issue` 読み書きのみを推奨します。
+
+## 5. エージェント(クライアント)の登録
+
+```bash
+CONF=/etc/ai-task-bridge/config.yaml
+
+# requester (Kiro)
+sudo ai-task-bridge-cli --config $CONF agent add \
+  --id kiro-windows --name "Kiro" --role requester --projects sample-product
+
+# worker (Linux AI)
+sudo ai-task-bridge-cli --config $CONF agent add \
+  --id sample-worker-agent --name "SampleWorker" --role worker \
+  --projects sample-product --types bug-reproduction,code-analysis,test-plan
+
+# observer (閲覧のみ)
+sudo ai-task-bridge-cli --config $CONF agent add \
+  --id viewer --name "Viewer" --role observer
+```
+
+表示されるトークンをクライアント設定(`docs/mcp-clients/`)に設定します。
+**表示はこの一度きりです。**
+
+## 6. 起動と確認
+
+```bash
+sudo systemctl start ai-task-bridge
+sudo systemctl status ai-task-bridge
+curl -s http://127.0.0.1:8080/healthz     # {"status":"ok",...}
+sudo journalctl -u ai-task-bridge -n 50
+```
+
+Gitea 接続確認:
+```bash
+sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml gitea ping
+```
+
+## 7. TLS / リバースプロキシ(Caddy)
+
+```bash
+sudo cp deploy/caddy/Caddyfile.example /etc/caddy/sites/ai-task-bridge.caddy
+# ドメイン・証明書・許可 IP 帯を環境に合わせて編集
+sudo caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl reload caddy
+```
+
+既存の Caddy 設定に追記する場合も、専用サイトブロックとして追加してください
+(既存サービスへの影響を避けるため)。
+
+## 8. 動作確認シナリオ(簡易)
+
+```bash
+CONF=/etc/ai-task-bridge/config.yaml
+# 依頼登録 → 一覧 → 詳細
+sudo ai-task-bridge-cli --config $CONF task create \
+  --project sample-product --type bug-reproduction \
+  --title "接続確認テスト" --description "インストール確認" --priority low
+sudo ai-task-bridge-cli --config $CONF task list
+sudo ai-task-bridge-cli --config $CONF task show TASK-000001
+```
+
+MCP 経由の確認は `docs/mcp-clients/README.md` の curl 例を参照してください。
+
+## 9. アンインストール
+
+```bash
+sudo ./scripts/uninstall.sh          # サービス・バイナリ・設定を削除(データは保持)
+sudo ./scripts/uninstall.sh --purge  # データ・ユーザーも削除
+```
+
+## 10. トラブルシューティング
+
+| 症状 | 確認点 |
+|---|---|
+| 起動しない | `journalctl -u ai-task-bridge -n 100`。設定検証・DB パス権限 |
+| `Credential "gitea_token" が見つかりません` | `/etc/credstore.encrypted/gitea_token` と `LoadCredentialEncrypted` 名 |
+| 401 | クライアントのトークン。`agent list` で有効か |
+| 403 | ロール/プロジェクト権限 |
+| Gitea 同期失敗 | `gitea status` → `gitea ping` → `gitea resync` |
+| ストレージ容量超過 | `status` の `storage_used_bytes`/`storage_free_bytes` |

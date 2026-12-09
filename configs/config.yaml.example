@@ -1,0 +1,92 @@
+# AI Task Bridge 設定ファイル サンプル
+# 秘密情報そのものは書かないこと。Credentials の名前だけを指定する。
+# 配置先の例: /etc/ai-task-bridge/config.yaml
+
+server:
+  # Caddy などのリバースプロキシの背後で待ち受ける場合は 127.0.0.1:8080 を推奨
+  listen: "127.0.0.1:8080"
+  mcp_path: "/mcp"
+  health_path: "/healthz"
+  read_timeout_seconds: 30
+  write_timeout_seconds: 120
+  max_request_body_bytes: 8388608   # 8MiB
+
+database:
+  path: "/var/lib/ai-task-bridge/bridge.db"
+
+storage:
+  root: "/srv/ai-task-exchange"
+  max_file_bytes: 1073741824        # 1GiB (1ファイル上限)
+  max_upload_bytes: 1048576         # 1MiB (MCP 経由で送れる上限)
+  max_total_bytes: 107374182400     # 100GiB (ストレージ全体の上限, 0 で無制限)
+
+gitea:
+  enabled: true
+  url: "http://gitea.example.internal:3000"
+  # systemd の LoadCredentialEncrypted で渡す Credential 名。
+  # 値は $CREDENTIALS_DIRECTORY/gitea_token から読む(設定ファイルには書かない)。
+  token_credential: "gitea_token"
+  sync_interval_seconds: 30
+  max_attempts: 20
+  timeout_seconds: 15
+
+projects:
+  - key: sample-product
+    name: "Sample Product"
+    gitea_owner: example-org
+    gitea_repo: sample-product
+    repository: "example-org/sample-product"
+  - key: sample-service-a
+    name: "Sample Service A"
+    gitea_owner: example-org
+    gitea_repo: sample-service-a
+    repository: "example-org/sample-service-a"
+  - key: sample-service-b
+    name: "Sample Service B"
+    gitea_owner: example-org
+    gitea_repo: sample-service-b
+    repository: "example-org/sample-service-b"
+  - key: sample-infrastructure
+    name: "Sample Infrastructure"
+    gitea_owner: example-org
+    gitea_repo: sample-infrastructure
+    repository: "example-org/sample-infrastructure"
+  - key: development-tools
+    name: "Development Tools"
+    gitea_owner: example-org
+    gitea_repo: development-tools
+    repository: "example-org/development-tools"
+
+lease:
+  duration_seconds: 900             # リース有効期間
+  heartbeat_interval_seconds: 60    # 推奨ハートビート間隔
+  reap_interval_seconds: 60         # 期限切れリースの回収間隔
+  max_retries: 3                    # タスクごとの再試行上限
+  max_concurrent_per_agent: 4       # 1エージェントの同時実行上限
+
+retry:
+  gitea_initial_backoff_seconds: 10
+  gitea_max_backoff_seconds: 1800
+
+log:
+  level: "info"                     # debug/info/warn/error
+  format: "json"                    # json/text
+
+retention:
+  task_days: 365
+  audit_days: 365
+  artifact_days: 180
+  backup_dir: "/var/backups/ai-task-bridge"
+
+auth:
+  # トークンは SQLite の agents テーブルに SHA-256 で保存される。
+  # ここには秘密情報ではなく保存場所だけを指定する。
+  credentials_directory: "/etc/credstore"
+  credential_prefix: "ai-task-bridge-"
+
+limits:
+  max_title_length: 300
+  max_description_length: 100000
+  max_comment_length: 50000
+  default_page_size: 50
+  max_page_size: 200

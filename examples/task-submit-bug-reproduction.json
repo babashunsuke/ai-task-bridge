@@ -1,0 +1,33 @@
+{
+  "name": "submit_task",
+  "arguments": {
+    "project": "sample-product",
+    "task_type": "bug-reproduction",
+    "title": "RTSP録画が途中で停止する",
+    "description": "カメラからの RTSP 録画が 5 分程度で停止する事象の再現テスト。\n\n## 再現手順\n1. カメラを接続\n2. 録画を開始\n3. 5分以上待機\n\n## 期待される動作\n録画が継続する\n\n## 実際の動作\n約5分で録画が停止する",
+    "priority": "high",
+    "idempotency_key": "ado-12345-rev7",
+    "source": {
+      "system": "azure-devops",
+      "organization": "example-org",
+      "project": "SampleProject",
+      "work_item_id": "12345",
+      "work_item_type": "Bug",
+      "revision": "7",
+      "source_url": "https://dev.azure.com/example-org/SampleProject/_workitems/edit/12345"
+    },
+    "related_items": [
+      { "id": "12340", "relation": "parent", "title": "録画機能の安定性" }
+    ],
+    "repository": "example-org/sample-product",
+    "git_ref": "develop",
+    "requested_actions": ["再現テスト", "ログ取得", "原因候補の提示"],
+    "acceptance_criteria": ["再現可否が判定されている", "ログが添付されている"],
+    "constraints": {
+      "allow_source_changes": false,
+      "allow_production_access": false,
+      "allow_network_test": true,
+      "allowed_hosts": ["camera-lab-01.internal"]
+    }
+  }
+}

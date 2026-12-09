@@ -1,0 +1,224 @@
+// Package app は設定からサービス一式を組み立てます(サーバと CLI の共通部分)。
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/babashunsuke/ai-task-bridge/internal/auth"
+	"github.com/babashunsuke/ai-task-bridge/internal/config"
+	"github.com/babashunsuke/ai-task-bridge/internal/database"
+	"github.com/babashunsuke/ai-task-bridge/internal/gitea"
+	"github.com/babashunsuke/ai-task-bridge/internal/storage"
+	"github.com/babashunsuke/ai-task-bridge/internal/task"
+)
+
+// TaskTypes は対応する作業種別です。設定で拡張する場合は config から渡します。
+var TaskTypes = []string{
+	"bug-reproduction", "test-plan", "regression-test", "integration-test",
+	"unit-test", "code-analysis", "code-review", "root-cause-analysis",
+	"security-test", "performance-test", "documentation", "technical-research", "custom",
+}
+
+// App はサービス一式です。
+type App struct {
+	Config *config.Config
+	DB     *database.DB
+	Store  *task.Store
+	Auth   *auth.Authenticator
+	Syncer *gitea.Syncer
+	FS     *storage.Store
+	Logger *slog.Logger
+	// Gitea クライアント(有効時のみ)
+	GiteaClient *gitea.Client
+}
+
+// NewLogger は slog.Logger を生成します。
+func NewLogger(level, format string, w *os.File) *slog.Logger {
+	var lvl slog.Level
+	switch strings.ToLower(level) {
+	case "debug":
+		lvl = slog.LevelDebug
+	case "warn":
+		lvl = slog.LevelWarn
+	case "error":
+		lvl = slog.LevelError
+	default:
+		lvl = slog.LevelInfo
+	}
+	opt := &slog.HandlerOptions{Level: lvl}
+	var h slog.Handler
+	if format == "text" {
+		h = slog.NewTextHandler(w, opt)
+	} else {
+		h = slog.NewJSONHandler(w, opt)
+	}
+	return slog.New(h)
+}
+
+// ResolveCredential は systemd Credentials またはファイルから秘密情報を読みます。
+// 設定ファイルに秘密情報そのものを書かせないための経路です。
+func ResolveCredential(cfg *config.Config, name string) (string, error) {
+	// 1. $CREDENTIALS_DIRECTORY/<name>
+	if dir := os.Getenv("CREDENTIALS_DIRECTORY"); dir != "" {
+		p := dir + "/" + name
+		if b, err := os.ReadFile(p); err == nil {
+			return strings.TrimSpace(string(b)), nil
+		}
+	}
+	// 2. 設定の credentials_directory/<name>
+	if cfg.Auth.CredentialsDir != "" {
+		p := cfg.Auth.CredentialsDir + "/" + name
+		if b, err := os.ReadFile(p); err == nil {
+			return strings.TrimSpace(string(b)), nil
+		}
+	}
+	// 3. 環境変数 (AI_TASK_BRIDGE_<NAME 大文字>)
+	envKey := "AI_TASK_BRIDGE_" + strings.ToUpper(name)
+	if v := os.Getenv(envKey); v != "" {
+		return strings.TrimSpace(v), nil
+	}
+	return "", fmt.Errorf("Credential %q が見つかりません(systemd LoadCredential か %s を設定してください)",
+		name, envKey)
+}
+
+// Build は設定からアプリを構築します。gitea が無効でも動作します。
+func Build(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, error) {
+	db, err := database.Open(ctx, cfg.Database.Path)
+	if err != nil {
+		return nil, err
+	}
+	fs, err := storage.New(cfg.Storage.Root, cfg.Storage.MaxFileBytes, cfg.Storage.MaxTotalBytes)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+
+	typeSet := map[string]bool{}
+	for _, t := range TaskTypes {
+		typeSet[t] = true
+	}
+	var giteaClient *gitea.Client
+	var svc gitea.TicketService
+	if cfg.Gitea.Enabled {
+		token, err := ResolveCredential(cfg, cfg.Gitea.TokenCredential)
+		if err != nil {
+			db.Close()
+			return nil, fmt.Errorf("Gitea トークンを取得できません: %w", err)
+		}
+		giteaClient = gitea.NewClient(cfg.Gitea.URL, token,
+			time.Duration(cfg.Gitea.TimeoutSeconds)*time.Second)
+		svc = giteaClient
+	}
+	resolver := projectResolver{cfg: cfg}
+	syncer := gitea.NewSyncer(db.SQL(), svc, resolver, gitea.SyncerOptions{
+		MaxAttempts:    cfg.Gitea.MaxAttempts,
+		InitialBackoff: time.Duration(cfg.Retry.GiteaInitialBackoffSeconds) * time.Second,
+		MaxBackoff:     time.Duration(cfg.Retry.GiteaMaxBackoffSeconds) * time.Second,
+		Logger:         logger,
+	})
+
+	store := task.New(db.SQL(), task.Options{
+		LeaseDuration:         cfg.LeaseDuration(),
+		HeartbeatInterval:     cfg.HeartbeatInterval(),
+		MaxRetries:            cfg.Lease.MaxRetriesPerTask,
+		MaxConcurrentPerAgent: cfg.Lease.MaxConcurrentPerAgent,
+		MaxTitleLen:           cfg.Limits.MaxTitleLen,
+		MaxDescriptionLen:     cfg.Limits.MaxDescriptionLen,
+		MaxCommentLen:         cfg.Limits.MaxCommentLen,
+		TasksPerProjectCheck: func(p string) bool {
+			_, ok := cfg.Project(p)
+			return ok
+		},
+		TaskTypeCheck: func(t string) bool { return typeSet[t] },
+		Notifier:      syncer,
+		ObjectStore:   fs,
+		Artifacts:     fs,
+		Audit:         &auditSink{db: db, logger: logger},
+	})
+
+	return &App{
+		Config: cfg, DB: db, Store: store, Auth: auth.New(db.SQL()),
+		Syncer: syncer, FS: fs, Logger: logger, GiteaClient: giteaClient,
+	}, nil
+}
+
+// Close はリソースを解放します。
+func (a *App) Close() error { return a.DB.Close() }
+
+// projectResolver は設定から Gitea リポジトリを引きます。
+type projectResolver struct {
+	cfg *config.Config
+}
+
+// GiteaTarget はプロジェクトの Gitea リポジトリを返します。
+func (r projectResolver) GiteaTarget(project string) (string, string, bool) {
+	p, ok := r.cfg.Project(project)
+	if !ok || p.GiteaOwner == "" || p.GiteaRepo == "" {
+		return "", "", false
+	}
+	return p.GiteaOwner, p.GiteaRepo, true
+}
+
+// auditSink は監査ログを DB に記録します。
+type auditSink struct {
+	db     *database.DB
+	logger *slog.Logger
+}
+
+// Record は監査イベントを保存します。秘匿情報は含めません。
+func (s *auditSink) Record(ctx context.Context, ev task.AuditEvent) {
+	_, err := s.db.SQL().ExecContext(ctx, `INSERT INTO audit_logs
+		(at, actor, actor_role, action, task_id, project, result, detail, remote_addr)
+		VALUES (?,?,?,?,?,?,?,?,?)`,
+		time.Now().UTC().Format(time.RFC3339Nano), ev.Actor, ev.Role, ev.Action,
+		ev.TaskID, ev.Project, ev.Result, ev.Detail, "")
+	if err != nil {
+		s.logger.Error("監査ログの保存に失敗しました", "error", err)
+	}
+	s.logger.Info("audit", "action", ev.Action, "actor", ev.Actor, "task_id", ev.TaskID,
+		"result", ev.Result)
+}
+
+// StatusSummary はサーバ状態の概要です。
+func (a *App) StatusSummary(ctx context.Context) (map[string]any, error) {
+	var tasks, queued, running int
+	sqlDB := a.DB.SQL()
+	if err := sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks`).Scan(&tasks); err != nil {
+		return nil, err
+	}
+	if err := sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE status='queued'`).Scan(&queued); err != nil {
+		return nil, err
+	}
+	if err := sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE status IN ('claimed','running')`).Scan(&running); err != nil {
+		return nil, err
+	}
+	ver, err := a.DB.SchemaVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pending, failed, err := a.Syncer.PendingCount(ctx)
+	if err != nil {
+		return nil, err
+	}
+	used, _ := a.FS.UsedBytes()
+	free, _ := a.FS.FreeBytes()
+	return map[string]any{
+		"schema_version":     ver,
+		"tasks_total":        tasks,
+		"tasks_queued":       queued,
+		"tasks_active":       running,
+		"gitea_enabled":      a.Config.Gitea.Enabled,
+		"gitea_pending":      pending,
+		"gitea_failed":       failed,
+		"storage_root":       a.FS.Root(),
+		"storage_used_bytes": used,
+		"storage_free_bytes": free,
+		"projects":           a.Config.ProjectKeys(),
+		"task_types":         TaskTypes,
+	}, nil
+}
