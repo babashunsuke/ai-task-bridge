@@ -18,7 +18,7 @@ const (
 	maxTaskIDRetry = 50
 )
 
-// rowScanner は *sql.Row / *sql.Rows の共通部分です。
+// rowScanner is the common part of *sql.Row and *sql.Rows.
 type rowScanner interface {
 	Scan(dest ...any) error
 }
@@ -59,19 +59,19 @@ func scanTask(s rowScanner) (*model.Task, error) {
 	t.AssignedAgent = assignedAgent.String
 	t.LeaseID = leaseID.String
 	if err := decodeJSON(f.sourceJSON, &t.Source); err != nil {
-		return nil, fmt.Errorf("source_json を復元できません: %w", err)
+		return nil, fmt.Errorf("cannot decode source_json: %w", err)
 	}
 	if err := decodeJSON(f.relatedJSON, &t.RelatedItems); err != nil {
-		return nil, fmt.Errorf("related_items_json を復元できません: %w", err)
+		return nil, fmt.Errorf("cannot decode related_items_json: %w", err)
 	}
 	if err := decodeJSON(f.actionsJSON, &t.RequestedActions); err != nil {
-		return nil, fmt.Errorf("requested_actions_json を復元できません: %w", err)
+		return nil, fmt.Errorf("cannot decode requested_actions_json: %w", err)
 	}
 	if err := decodeJSON(f.constraintsJSON, &t.Constraints); err != nil {
-		return nil, fmt.Errorf("constraints_json を復元できません: %w", err)
+		return nil, fmt.Errorf("cannot decode constraints_json: %w", err)
 	}
 	if err := decodeJSON(f.acceptanceJSON, &t.AcceptanceCriteria); err != nil {
-		return nil, fmt.Errorf("acceptance_criteria_json を復元できません: %w", err)
+		return nil, fmt.Errorf("cannot decode acceptance_criteria_json: %w", err)
 	}
 	if t.CreatedAt, err = parseTime(f.createdAt); err != nil {
 		return nil, err
@@ -139,13 +139,13 @@ func nullTime(t time.Time) any {
 	return fmtTime(t)
 }
 
-// InsertParams はタスク登録の入力です。
+// InsertParams is the input for inserting a task.
 type InsertParams struct {
 	Task           *model.Task
 	IdempotencyKey string
 }
 
-// execer はトランザクションと DB の共通インタフェースです。
+// execer is the common interface of a transaction and the database.
 type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
@@ -155,7 +155,7 @@ type execer interface {
 func (s *Store) insertTask(ctx context.Context, tx execer, p InsertParams) (string, error) {
 	t := p.Task
 	now := time.Now().UTC()
-	// タスクIDの採番は MAX(task_id) + 1。トランザクション内で行う。
+	// Allocate task IDs as MAX(task_id) + 1 inside the transaction.
 	var maxID sql.NullString
 	if err := tx.QueryRowContext(ctx,
 		`SELECT MAX(task_id) FROM tasks`).Scan(&maxID); err != nil {
@@ -198,7 +198,7 @@ func (s *Store) insertTask(ctx context.Context, tx execer, p InsertParams) (stri
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint failed: tasks.idempotency_key") {
 			return "", bridgeerr.New(bridgeerr.CodeConflict, false,
-				"同じ idempotency_key のタスクが既に存在します: %s", p.IdempotencyKey)
+				"a task with the same idempotency_key already exists: %s", p.IdempotencyKey)
 		}
 		return "", err
 	}
@@ -215,12 +215,12 @@ func nullString(s string) any {
 func (s *Store) getTaskTx(ctx context.Context, tx execer, taskID string) (*model.Task, error) {
 	t, err := scanTask(tx.QueryRowContext(ctx, taskSelect+` WHERE task_id = ?`, taskID))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, bridgeerr.NotFound("タスクが見つかりません: %s", taskID)
+		return nil, bridgeerr.NotFound("task not found: %s", taskID)
 	}
 	return t, err
 }
 
-// GetTask はタスクを取得します。
+// GetTask returns a task.
 func (s *Store) GetTask(ctx context.Context, taskID string) (*model.Task, error) {
 	return s.getTaskTx(ctx, s.db, taskID)
 }
@@ -232,16 +232,16 @@ const taskSelect = `SELECT schema_version, task_id, COALESCE(idempotency_key,'')
 	progress, progress_note, block_reason, fail_reason, gitea_owner, gitea_repo,
 	gitea_issue_number, created_at, updated_at, completed_at FROM tasks`
 
-// FindByIdempotencyKey は同一 idempotency_key のタスクを探します。
+// FindByIdempotencyKey finds a task by idempotency key.
 func (s *Store) FindByIdempotencyKey(ctx context.Context, key string) (*model.Task, error) {
 	t, err := scanTask(s.db.QueryRowContext(ctx, taskSelect+` WHERE idempotency_key = ?`, key))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, bridgeerr.NotFound("idempotency_key に一致するタスクがありません")
+		return nil, bridgeerr.NotFound("no task matches that idempotency_key")
 	}
 	return t, err
 }
 
-// ListFilter はタスク一覧の条件です。
+// ListFilter filters the task list.
 type ListFilter struct {
 	Statuses      []model.Status
 	TaskTypes     []string
@@ -252,7 +252,7 @@ type ListFilter struct {
 	Offset        int
 }
 
-// buildWhere は条件から WHERE 句と引数を組み立てます。
+// buildWhere builds the WHERE clause and arguments.
 func (f ListFilter) buildWhere() (string, []any) {
 	var conds []string
 	var args []any
@@ -294,7 +294,7 @@ func ph(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
 
-// ListTasks は条件に合うタスク一覧と総件数を返します。
+// ListTasks returns matching tasks and the total count.
 func (s *Store) ListTasks(ctx context.Context, f ListFilter) ([]*model.Task, int, error) {
 	where, args := f.buildWhere()
 	var total int
@@ -320,7 +320,7 @@ func (s *Store) ListTasks(ctx context.Context, f ListFilter) ([]*model.Task, int
 	return out, total, rows.Err()
 }
 
-// SearchFilter はキーワード検索条件です。
+// SearchFilter is the keyword search condition.
 type SearchFilter struct {
 	Query        string
 	WorkItemID   string
@@ -330,7 +330,7 @@ type SearchFilter struct {
 	Offset       int
 }
 
-// FindTasks はキーワード・元システムIDで検索します。
+// FindTasks searches by keyword or source work item ID.
 func (s *Store) FindTasks(ctx context.Context, f SearchFilter) ([]*model.Task, int, error) {
 	var conds []string
 	var args []any
@@ -341,7 +341,7 @@ func (s *Store) FindTasks(ctx context.Context, f SearchFilter) ([]*model.Task, i
 		args = append(args, like, like, like)
 	}
 	if f.WorkItemID != "" {
-		// source_json 内の work_item_id は JSON なので LIKE で照合する。
+		// work_item_id lives inside source_json, so match it with LIKE.
 		conds = append(conds, `source_json LIKE ?`)
 		args = append(args, `%"work_item_id":"`+f.WorkItemID+`"%`)
 	}
@@ -381,11 +381,11 @@ func (s *Store) FindTasks(ctx context.Context, f SearchFilter) ([]*model.Task, i
 	return out, total, rows.Err()
 }
 
-// updateStatus は状態を更新し、updated_at を進めます。
+// updateStatus changes the status and advances updated_at.
 func (s *Store) setStatus(ctx context.Context, tx execer, taskID string, from, to model.Status, extra string, args ...any) error {
 	if !model.CanTransition(from, to) {
 		return bridgeerr.New(bridgeerr.CodeInvalidStateTransition, false,
-			"%s から %s へは遷移できません", from, to).
+			"cannot transition from %s to %s", from, to).
 			WithDetails("task_id", taskID, "from", from, "to", to)
 	}
 	set := "status = ?, updated_at = ?"
@@ -406,7 +406,7 @@ func (s *Store) setStatus(ctx context.Context, tx execer, taskID string, from, t
 	}
 	if n == 0 {
 		return bridgeerr.New(bridgeerr.CodeConflict, true,
-			"タスク状態が既に変更されています(期待: %s)", from).WithDetails("task_id", taskID)
+			"task state already changed (expected %s)", from).WithDetails("task_id", taskID)
 	}
 	return nil
 }
@@ -424,7 +424,7 @@ func (s *Store) addComment(ctx context.Context, tx execer, c *model.Comment) (in
 	return res.LastInsertId()
 }
 
-// ListComments はコメント一覧を返します。
+// ListComments returns comments.
 func (s *Store) ListComments(ctx context.Context, taskID string, kinds []model.CommentKind, onlyUnanswered bool, limit, offset int) ([]*model.Comment, int, error) {
 	where := " WHERE task_id = ?"
 	args := []any{taskID}
@@ -467,7 +467,7 @@ func (s *Store) ListComments(ctx context.Context, taskID string, kinds []model.C
 	return out, total, rows.Err()
 }
 
-// GetComment はコメントを1件取得します。
+// GetComment returns a single comment.
 func (s *Store) GetComment(ctx context.Context, id int64) (*model.Comment, error) {
 	var c model.Comment
 	var kind, created string
@@ -477,7 +477,7 @@ func (s *Store) GetComment(ctx context.Context, id int64) (*model.Comment, error
 		Scan(&c.ID, &c.TaskID, &c.Author, &c.AuthorName, &kind, &c.Body,
 			&c.RelatedWorkItemID, &c.Reason, &answered, &created)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, bridgeerr.NotFound("コメントが見つかりません: %d", id)
+		return nil, bridgeerr.NotFound("comment not found: %d", id)
 	}
 	if err != nil {
 		return nil, err

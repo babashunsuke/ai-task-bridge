@@ -1,12 +1,12 @@
-// Package model はタスク・結果・成果物などのドメイン型を定義します。
+// Package model defines the domain types for tasks, results, and artifacts.
 package model
 
 import "time"
 
-// SchemaVersion はデータ形式のバージョンです。
+// SchemaVersion is the data format version.
 const SchemaVersion = 1
 
-// Status はタスクの処理状態です。
+// Status is the processing state of a task.
 type Status string
 
 const (
@@ -23,14 +23,14 @@ const (
 	StatusCancelled          Status = "cancelled"
 )
 
-// AllStatuses は有効な状態の一覧です。
+// AllStatuses lists every valid status.
 var AllStatuses = []Status{
 	StatusQueued, StatusClaimed, StatusRunning, StatusWaitingInformation,
 	StatusBlocked, StatusResultReady, StatusReviewing, StatusPublished,
 	StatusCompleted, StatusFailed, StatusCancelled,
 }
 
-// IsValid は状態文字列が有効かを返します。
+// IsValid reports whether the status is valid.
 func (s Status) IsValid() bool {
 	for _, v := range AllStatuses {
 		if v == s {
@@ -40,12 +40,12 @@ func (s Status) IsValid() bool {
 	return false
 }
 
-// IsTerminal は終端状態かを返します。
+// IsTerminal reports whether the status is terminal.
 func (s Status) IsTerminal() bool {
 	return s == StatusCompleted || s == StatusCancelled
 }
 
-// allowedTransitions は状態遷移グラフです。サーバ側で必ず検証します。
+// allowedTransitions is the state machine. The server always validates transitions.
 var allowedTransitions = map[Status][]Status{
 	StatusQueued:             {StatusClaimed, StatusCancelled, StatusFailed},
 	StatusClaimed:            {StatusRunning, StatusQueued, StatusCancelled, StatusWaitingInformation, StatusFailed},
@@ -60,7 +60,7 @@ var allowedTransitions = map[Status][]Status{
 	StatusCancelled:          {},
 }
 
-// CanTransition は from→to の遷移可否を返します。
+// CanTransition reports whether from -> to is allowed.
 func CanTransition(from, to Status) bool {
 	for _, s := range allowedTransitions[from] {
 		if s == to {
@@ -70,7 +70,7 @@ func CanTransition(from, to Status) bool {
 	return false
 }
 
-// Priority は優先度です。
+// Priority is the task priority.
 type Priority string
 
 const (
@@ -80,7 +80,7 @@ const (
 	PriorityUrgent Priority = "urgent"
 )
 
-// IsValid は優先度が有効かを返します。
+// IsValid reports whether the priority is valid.
 func (p Priority) IsValid() bool {
 	switch p {
 	case PriorityLow, PriorityNormal, PriorityHigh, PriorityUrgent:
@@ -89,7 +89,7 @@ func (p Priority) IsValid() bool {
 	return false
 }
 
-// Source は元情報の識別情報です。
+// Source identifies the originating work item.
 type Source struct {
 	System       string `json:"system,omitempty"`
 	Organization string `json:"organization,omitempty"`
@@ -100,7 +100,7 @@ type Source struct {
 	SourceURL    string `json:"source_url,omitempty"`
 }
 
-// RelatedItem は関連ワークアイテムです。
+// RelatedItem is a related work item.
 type RelatedItem struct {
 	ID       string   `json:"id"`
 	Relation string   `json:"relation,omitempty"`
@@ -109,7 +109,8 @@ type RelatedItem struct {
 	Comments []string `json:"comments,omitempty"`
 }
 
-// Constraints は作業上の制約です。ワーカー側の実行環境でも強制される必要があります。
+// Constraints describe limits on the work. They must also be enforced by the worker
+// execution environment; flags alone do not guarantee safety.
 type Constraints struct {
 	AllowSourceChanges    bool     `json:"allow_source_changes"`
 	AllowProductionAccess bool     `json:"allow_production_access"`
@@ -119,7 +120,7 @@ type Constraints struct {
 	Notes                 string   `json:"notes,omitempty"`
 }
 
-// Task はタスク本体です。
+// Task is a task.
 type Task struct {
 	SchemaVersion      int           `json:"schema_version"`
 	TaskID             string        `json:"task_id"`
@@ -154,12 +155,12 @@ type Task struct {
 	UpdatedAt          time.Time     `json:"updated_at"`
 	CompletedAt        *time.Time    `json:"completed_at,omitempty"`
 
-	// 集計値(詳細取得時のみ)
+	// aggregates (only populated on detail retrieval)
 	CommentCount  int `json:"comment_count,omitempty"`
 	ArtifactCount int `json:"artifact_count,omitempty"`
 }
 
-// CommentKind はコメント種別です。
+// CommentKind is the kind of a comment.
 type CommentKind string
 
 const (
@@ -170,7 +171,7 @@ const (
 	CommentKindSystem       CommentKind = "system"
 )
 
-// Comment はタスクのコメント・情報要求です。
+// Comment is a task comment or information request.
 type Comment struct {
 	ID                int64       `json:"id"`
 	TaskID            string      `json:"task_id"`
@@ -184,7 +185,8 @@ type Comment struct {
 	CreatedAt         time.Time   `json:"created_at"`
 }
 
-// ReproStatus は BUG 再現結果です。タスク処理の成否とは独立に管理します。
+// ReproStatus is the bug reproduction outcome. It is tracked independently of
+// whether the task itself succeeded.
 type ReproStatus string
 
 const (
@@ -194,7 +196,7 @@ const (
 	ReproNotTested     ReproStatus = "not-tested"
 )
 
-// IsValid は再現結果が有効かを返します。
+// IsValid reports whether the reproduction status is valid.
 func (r ReproStatus) IsValid() bool {
 	switch r {
 	case ReproReproduced, ReproNotReproduced, ReproInconclusive, ReproNotTested:
@@ -203,7 +205,7 @@ func (r ReproStatus) IsValid() bool {
 	return false
 }
 
-// ReviewStatus は結果のレビュー状態です。
+// ReviewStatus is the review state of a result.
 type ReviewStatus string
 
 const (
@@ -212,7 +214,7 @@ const (
 	ReviewRevisionRequested ReviewStatus = "revision-requested"
 )
 
-// TestCase は実施したテストの記録です。実施していないテストは Executed=false で保持します。
+// TestCase records a test. Tests that were not run are stored with Executed=false.
 type TestCase struct {
 	Name     string `json:"name"`
 	Executed bool   `json:"executed"`
@@ -220,7 +222,7 @@ type TestCase struct {
 	Detail   string `json:"detail,omitempty"`
 }
 
-// ReproductionDetail は BUG 再現テストの詳細です(設計書 §12)。
+// ReproductionDetail holds the details of a bug reproduction test.
 type ReproductionDetail struct {
 	Steps           []string   `json:"steps,omitempty"`
 	Expected        string     `json:"expected,omitempty"`
@@ -236,7 +238,7 @@ type ReproductionDetail struct {
 	NotExecuted     []string   `json:"not_executed_tests,omitempty"`
 }
 
-// Environment はテスト環境情報です。
+// Environment describes the test environment.
 type Environment struct {
 	OS        string `json:"os,omitempty"`
 	Software  string `json:"software_versions,omitempty"`
@@ -245,14 +247,14 @@ type Environment struct {
 	Notes     string `json:"notes,omitempty"`
 }
 
-// Fact は「AI の推測」か「テストで確認した事実」かを区別して記録します。
+// Fact distinguishes a verified fact from an AI assumption.
 type Fact struct {
 	Statement string `json:"statement"`
 	Verified  bool   `json:"verified"`
 	Evidence  string `json:"evidence,omitempty"`
 }
 
-// ResultPayload は構造化された作業結果です。
+// ResultPayload is the structured work result.
 type ResultPayload struct {
 	Summary        string              `json:"summary"`
 	Environment    Environment         `json:"environment,omitempty"`
@@ -264,7 +266,7 @@ type ResultPayload struct {
 	Extra          map[string]any      `json:"extra,omitempty"`
 }
 
-// Result はタスク結果です。
+// Result is a task result.
 type Result struct {
 	ID            int64         `json:"id"`
 	TaskID        string        `json:"task_id"`
@@ -281,7 +283,7 @@ type Result struct {
 	CreatedAt     time.Time     `json:"created_at"`
 }
 
-// Artifact は成果物メタデータです。
+// Artifact is artifact metadata.
 type Artifact struct {
 	ID           string    `json:"artifact_id"`
 	TaskID       string    `json:"task_id"`
@@ -296,7 +298,7 @@ type Artifact struct {
 	CreatedAt    time.Time `json:"created_at"`
 }
 
-// TaskRun は実行単位の履歴です。
+// TaskRun is the history of a single attempt.
 type TaskRun struct {
 	TaskID      string     `json:"task_id"`
 	Run         int        `json:"run"`

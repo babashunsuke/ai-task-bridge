@@ -22,9 +22,9 @@ func TestMigrateAndBackupRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ver < 1 {
-		t.Fatalf("マイグレーションが適用されていません: %d", ver)
+		t.Fatalf("migrations were not applied: %d", ver)
 	}
-	// データを1件入れる
+	// insert one row
 	if _, err := db.SQL().ExecContext(ctx, `INSERT INTO audit_logs
 		(at, actor, actor_role, action, result) VALUES ('2024-01-01T00:00:00Z','t','admin','x','ok')`); err != nil {
 		t.Fatal(err)
@@ -34,14 +34,14 @@ func TestMigrateAndBackupRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(backupPath); err != nil {
-		t.Fatalf("バックアップが作成されていません: %v", err)
+		t.Fatalf("backup was not created: %v", err)
 	}
 	db.Close()
 
-	// 復元: バックアップを新しい DB として開く
+	// restore: open the backup as a new database
 	restored, err := database.Open(ctx, backupPath)
 	if err != nil {
-		t.Fatalf("復元した DB を開けません: %v", err)
+		t.Fatalf("cannot open the restored database: %v", err)
 	}
 	defer restored.Close()
 	var count int
@@ -49,7 +49,7 @@ func TestMigrateAndBackupRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	if count != 1 {
-		t.Fatalf("復元データが一致しません: %d", count)
+		t.Fatalf("restored data does not match: %d", count)
 	}
 }
 
@@ -85,6 +85,6 @@ func TestStateRestoredAfterReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	if status != "running" || progress != 50 {
-		t.Fatalf("再起動後に状態が復元されていません: %s %d", status, progress)
+		t.Fatalf("state was not restored after restart: %s %d", status, progress)
 	}
 }

@@ -1,5 +1,5 @@
-// Package storage は共通ストレージ(ファイル保存)を扱います。
-// パストラバーサル・シンボリックリンク脱出・サイズ超過を防ぎます。
+// Package storage manages shared storage for files.
+// It prevents path traversal, symlink escapes, and oversize files.
 package storage
 
 import (
@@ -17,7 +17,7 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/bridgeerr"
 )
 
-// ValidCategories は保存先サブディレクトリです。
+// ValidCategories are the storage subdirectories.
 var ValidCategories = map[string]bool{
 	"input": true, "output": true, "logs": true, "attachments": true,
 	"screenshots": true, "recordings": true,
@@ -29,17 +29,17 @@ var (
 	safeKey    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
 )
 
-// Store は共通ストレージ実装です。
+// Store implements shared storage.
 type Store struct {
 	root         string
 	maxFileBytes int64
-	// maxUploadBytes は MCP 経由(upload_artifact)で受け付ける上限です。
-	// 0 の場合は maxFileBytes と同じ扱いになります。
+	// maxUploadBytes is the limit for uploads received over MCP (upload_artifact).
+	// When 0, it falls back to maxFileBytes.
 	maxUploadBytes int64
 	maxTotalBytes  int64
 }
 
-// Options はストレージの設定です。
+// Options configures storage.
 type Options struct {
 	Root           string
 	MaxFileBytes   int64
@@ -47,14 +47,14 @@ type Options struct {
 	MaxTotalBytes  int64
 }
 
-// New はストレージを生成します。root はあらかじめ作成します。
+// New creates storage, creating the root if necessary.
 func New(opt Options) (*Store, error) {
 	root := opt.Root
 	if !filepath.IsAbs(root) {
-		return nil, fmt.Errorf("storage root は絶対パスである必要があります: %s", root)
+		return nil, fmt.Errorf("storage root must be an absolute path: %s", root)
 	}
 	if err := os.MkdirAll(root, 0o750); err != nil {
-		return nil, fmt.Errorf("storage root を作成できません: %w", err)
+		return nil, fmt.Errorf("cannot create the storage root: %w", err)
 	}
 	s := &Store{
 		root:           filepath.Clean(root),
@@ -62,17 +62,17 @@ func New(opt Options) (*Store, error) {
 		maxUploadBytes: opt.MaxUploadBytes,
 		maxTotalBytes:  opt.MaxTotalBytes,
 	}
-	// root 自体がシンボリックリンクなら解決した実体を基準にする。
+	// If the root itself is a symlink, use the resolved target as the base.
 	if resolved, err := filepath.EvalSymlinks(s.root); err == nil {
 		s.root = resolved
 	}
 	return s, nil
 }
 
-// Root はストレージルートを返します。
+// Root returns the storage root.
 func (s *Store) Root() string { return s.root }
 
-// UploadLimit は MCP 経由のアップロード上限を返します。
+// UploadLimit returns the limit for uploads over MCP.
 func (s *Store) UploadLimit() int64 {
 	if s.maxUploadBytes > 0 {
 		return s.maxUploadBytes
@@ -80,91 +80,91 @@ func (s *Store) UploadLimit() int64 {
 	return s.maxFileBytes
 }
 
-// validateKey はプロジェクトキーやタスクIDを検証します。
+// validateKey validates a project key or task ID.
 func validateKey(kind, v string) error {
 	if v == "" || strings.Contains(v, "..") || strings.ContainsAny(v, "/\\") {
 		return bridgeerr.New(bridgeerr.CodePathRejected, false,
-			"%s に不正な文字が含まれています: %q", kind, v)
+			"invalid character in %s: %q", kind, v)
 	}
 	return nil
 }
 
-// sanitizeFilename はファイル名からディレクトリ成分を除去します。
+// sanitizeFilename strips directory components from a file name.
 func sanitizeFilename(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "", bridgeerr.Invalid("filename は必須です")
+		return "", bridgeerr.Invalid("filename is required")
 	}
-	// パス区切りや .. を拒否する(allow-list 方式)。
+	// Reject path separators and ".." using an allow-list.
 	base := filepath.Base(name)
 	if base != name || base == "." || base == ".." || strings.Contains(name, "..") {
 		return "", bridgeerr.New(bridgeerr.CodePathRejected, false,
-			"filename にパスを含めることはできません: %q", name)
+			"filename must not contain a path: %q", name)
 	}
 	if !safeName.MatchString(base) {
 		return "", bridgeerr.New(bridgeerr.CodePathRejected, false,
-			"filename に使用できない文字が含まれています: %q", name)
+			"filename contains unsupported characters: %q", name)
 	}
 	return base, nil
 }
 
-// EnsureRunDirs は {project}/{task}/run-NNN/{input,output,logs,attachments,screenshots,recordings}
-// を作成し、run ディレクトリの相対パスを返します。
+// EnsureRunDirs creates {project}/{task}/run-NNN/{input,output,logs,attachments,screenshots,recordings}
+// and returns the relative path of the run directory.
 func (s *Store) EnsureRunDirs(project, taskID string, run int) (string, error) {
 	if err := validateKey("project", project); err != nil {
 		return "", err
 	}
 	if !safeKey.MatchString(project) {
-		return "", bridgeerr.New(bridgeerr.CodePathRejected, false, "project 名が不正です: %q", project)
+		return "", bridgeerr.New(bridgeerr.CodePathRejected, false, "invalid project name: %q", project)
 	}
 	if !safeTaskID.MatchString(taskID) {
-		return "", bridgeerr.New(bridgeerr.CodePathRejected, false, "task_id が不正です: %q", taskID)
+		return "", bridgeerr.New(bridgeerr.CodePathRejected, false, "invalid task_id: %q", taskID)
 	}
 	if run < 0 || run > 999999 {
-		return "", bridgeerr.Invalid("run が不正です: %d", run)
+		return "", bridgeerr.Invalid("invalid run: %d", run)
 	}
 	rel := filepath.Join(project, taskID, fmt.Sprintf("run-%03d", run))
 	abs := filepath.Join(s.root, rel)
 	for cat := range ValidCategories {
 		if err := os.MkdirAll(filepath.Join(abs, cat), 0o750); err != nil {
-			return "", fmt.Errorf("ディレクトリを作成できません: %w", err)
+			return "", fmt.Errorf("cannot create the directory: %w", err)
 		}
 	}
 	return rel, nil
 }
 
-// resolve は相対パスを root 配下に解決し、脱出を防ぎます。
+// resolve maps a relative path under the root and prevents escapes.
 func (s *Store) resolve(relPath string) (string, error) {
 	if relPath == "" {
-		return "", bridgeerr.Invalid("path は必須です")
+		return "", bridgeerr.Invalid("path is required")
 	}
 	if filepath.IsAbs(relPath) {
 		return "", bridgeerr.New(bridgeerr.CodePathRejected, false,
-			"絶対パスは使用できません: %s", relPath)
+			"absolute paths are not allowed: %s", relPath)
 	}
 	clean := filepath.Clean(relPath)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return "", bridgeerr.New(bridgeerr.CodePathRejected, false, "パスが不正です: %s", relPath)
+		return "", bridgeerr.New(bridgeerr.CodePathRejected, false, "invalid path: %s", relPath)
 	}
 	abs := filepath.Join(s.root, clean)
 	relToRoot, err := filepath.Rel(s.root, abs)
 	if err != nil || strings.HasPrefix(relToRoot, "..") {
-		return "", bridgeerr.New(bridgeerr.CodePathRejected, false, "パスが保存領域外です: %s", relPath)
+		return "", bridgeerr.New(bridgeerr.CodePathRejected, false, "path is outside the storage root: %s", relPath)
 	}
-	// シンボリックリンク脱出の検査: 中間ディレクトリまで実体解決して root 配下かを確認する。
+	// Symlink escape check: resolve parent directories and confirm they stay under the root.
 	dir := filepath.Dir(abs)
 	resolvedDir, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			return "", bridgeerr.New(bridgeerr.CodePathRejected, false, "パスを解決できません: %s", relPath)
+			return "", bridgeerr.New(bridgeerr.CodePathRejected, false, "cannot resolve the path: %s", relPath)
 		}
 	} else if !within(s.root, resolvedDir) {
 		return "", bridgeerr.New(bridgeerr.CodePathRejected, false,
-			"シンボリックリンクが保存領域外を指しています: %s", relPath)
+			"a symbolic link points outside the storage root: %s", relPath)
 	}
 	if info, lerr := os.Lstat(abs); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
 		return "", bridgeerr.New(bridgeerr.CodePathRejected, false,
-			"シンボリックリンクは扱えません: %s", relPath)
+			"symbolic links are not supported: %s", relPath)
 	}
 	return abs, nil
 }
@@ -177,21 +177,21 @@ func within(root, p string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// WriteArtifact はバイト列を保存し、(相対パス, 絶対パス) を返します。
+// WriteArtifact stores bytes and returns (relative path, absolute path).
 func (s *Store) WriteArtifact(project, taskID string, run int, category, filename string, data []byte) (string, string, error) {
 	if !ValidCategories[category] {
-		return "", "", bridgeerr.Invalid("category が不正です: %s", category)
+		return "", "", bridgeerr.Invalid("invalid category: %s", category)
 	}
-	// MCP 経由(upload_artifact)の上限。JSON で受け取るため小さく抑える。
+	// Limit for uploads over MCP; kept small because they arrive as JSON.
 	if limit := s.UploadLimit(); limit > 0 && int64(len(data)) > limit {
 		return "", "", bridgeerr.New(bridgeerr.CodeFileTooLarge, false,
-			"アップロードサイズが上限を超えています(%d > %d bytes)。"+
-				"大きいファイルは共通ストレージに置き register_artifact で登録してください",
+			"upload exceeds the limit (%d > %d bytes). "+
+				"Put large files in shared storage and register them with register_artifact.",
 			len(data), limit)
 	}
 	if s.maxFileBytes > 0 && int64(len(data)) > s.maxFileBytes {
 		return "", "", bridgeerr.New(bridgeerr.CodeFileTooLarge, false,
-			"ファイルサイズが上限を超えています(%d > %d)", len(data), s.maxFileBytes)
+			"file exceeds the size limit (%d > %d)", len(data), s.maxFileBytes)
 	}
 	name, err := sanitizeFilename(filename)
 	if err != nil {
@@ -213,7 +213,7 @@ func (s *Store) WriteArtifact(project, taskID string, run int, category, filenam
 		}
 		if used+int64(len(data)) > s.maxTotalBytes {
 			return "", "", bridgeerr.New(bridgeerr.CodeStorageQuota, false,
-				"ストレージ容量上限を超えます(使用 %d / 上限 %d)", used, s.maxTotalBytes)
+				"storage quota exceeded (used %d / limit %d)", used, s.maxTotalBytes)
 		}
 	}
 	if err := writeFileAtomic(abs, data); err != nil {
@@ -225,7 +225,7 @@ func (s *Store) WriteArtifact(project, taskID string, run int, category, filenam
 func writeFileAtomic(abs string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(abs), ".upload-*")
 	if err != nil {
-		return fmt.Errorf("ファイルを作成できません: %w", err)
+		return fmt.Errorf("cannot create the file: %w", err)
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
@@ -246,7 +246,7 @@ func writeFileAtomic(abs string, data []byte) error {
 	return os.Rename(tmpName, abs)
 }
 
-// VerifyRegistered はファイルを検証し、サイズと SHA-256 を返します。
+// VerifyRegistered verifies a file and returns its size and SHA-256.
 func (s *Store) VerifyRegistered(relPath string) (int64, string, error) {
 	abs, err := s.resolve(relPath)
 	if err != nil {
@@ -254,15 +254,15 @@ func (s *Store) VerifyRegistered(relPath string) (int64, string, error) {
 	}
 	info, err := os.Lstat(abs)
 	if err != nil {
-		return 0, "", bridgeerr.NotFound("ファイルが見つかりません: %s", relPath)
+		return 0, "", bridgeerr.NotFound("file not found: %s", relPath)
 	}
 	if !info.Mode().IsRegular() {
 		return 0, "", bridgeerr.New(bridgeerr.CodePathRejected, false,
-			"通常ファイルではありません: %s", relPath)
+			"not a regular file: %s", relPath)
 	}
 	if s.maxFileBytes > 0 && info.Size() > s.maxFileBytes {
 		return 0, "", bridgeerr.New(bridgeerr.CodeFileTooLarge, false,
-			"ファイルサイズが上限を超えています(%d > %d)", info.Size(), s.maxFileBytes)
+			"file exceeds the size limit (%d > %d)", info.Size(), s.maxFileBytes)
 	}
 	sum, err := hashFile(abs)
 	if err != nil {
@@ -284,7 +284,7 @@ func hashFile(abs string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// ReadArtifact は相対パスのファイルを読み出します(サイズ上限あり)。
+// ReadArtifact reads a file by relative path (subject to the size limit).
 func (s *Store) ReadArtifact(relPath string) ([]byte, error) {
 	abs, err := s.resolve(relPath)
 	if err != nil {
@@ -292,14 +292,14 @@ func (s *Store) ReadArtifact(relPath string) ([]byte, error) {
 	}
 	info, err := os.Lstat(abs)
 	if err != nil {
-		return nil, bridgeerr.NotFound("ファイルが見つかりません: %s", relPath)
+		return nil, bridgeerr.NotFound("file not found: %s", relPath)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, bridgeerr.New(bridgeerr.CodePathRejected, false, "通常ファイルではありません: %s", relPath)
+		return nil, bridgeerr.New(bridgeerr.CodePathRejected, false, "not a regular file: %s", relPath)
 	}
 	if s.maxFileBytes > 0 && info.Size() > s.maxFileBytes {
 		return nil, bridgeerr.New(bridgeerr.CodeFileTooLarge, false,
-			"ファイルサイズが上限を超えています: %d", info.Size())
+			"file exceeds the size limit: %d", info.Size())
 	}
 	data, err := os.ReadFile(abs)
 	if err != nil {
@@ -308,7 +308,7 @@ func (s *Store) ReadArtifact(relPath string) ([]byte, error) {
 	return data, nil
 }
 
-// UsedBytes は保存領域の使用バイト数を返します(ブロックサイズ基準)。
+// UsedBytes returns the bytes used in the storage root.
 func (s *Store) UsedBytes() (int64, error) {
 	var total int64
 	err := filepath.WalkDir(s.root, func(p string, d os.DirEntry, err error) error {
@@ -331,7 +331,7 @@ func (s *Store) UsedBytes() (int64, error) {
 	return total, err
 }
 
-// FreeBytes は保存領域の空き容量を返します。
+// FreeBytes returns the free space in the storage root.
 func (s *Store) FreeBytes() (int64, error) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(s.root, &st); err != nil {

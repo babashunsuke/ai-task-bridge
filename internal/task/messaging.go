@@ -10,13 +10,13 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/model"
 )
 
-// AddComment はコメントを追加し、Gitea 同期を依頼します。
+// AddComment adds a comment and requests Gitea synchronisation.
 func (s *Store) AddComment(ctx context.Context, taskID, author, authorName, body string) (*model.Comment, error) {
 	if strings.TrimSpace(body) == "" {
-		return nil, bridgeerr.Invalid("body は必須です")
+		return nil, bridgeerr.Invalid("body is required")
 	}
 	if len(body) > s.opt.MaxCommentLen {
-		return nil, bridgeerr.Invalid("body が長すぎます(最大 %d 文字)", s.opt.MaxCommentLen)
+		return nil, bridgeerr.Invalid("body is too long (max %d characters)", s.opt.MaxCommentLen)
 	}
 	c := &model.Comment{
 		TaskID: taskID, Author: author, AuthorName: authorName,
@@ -44,7 +44,7 @@ func (s *Store) AddComment(ctx context.Context, taskID, author, authorName, body
 	return c, nil
 }
 
-// RequestInformationParams は request_information の入力です。
+// RequestInformationParams is the input of request_information.
 type RequestInformationParams struct {
 	TaskID            string
 	LeaseID           string
@@ -55,18 +55,18 @@ type RequestInformationParams struct {
 	Questions         []string
 }
 
-// RequestInformation は不足情報を要求し、タスクを waiting-information にします。
+// RequestInformation asks for missing information and moves the task to waiting-information.
 func (s *Store) RequestInformation(ctx context.Context, p RequestInformationParams) (*model.Comment, error) {
 	if strings.TrimSpace(p.NeededInformation) == "" {
-		return nil, bridgeerr.Invalid("needed_information は必須です")
+		return nil, bridgeerr.Invalid("needed_information is required")
 	}
 	if len(p.NeededInformation) > s.opt.MaxCommentLen {
-		return nil, bridgeerr.Invalid("needed_information が長すぎます")
+		return nil, bridgeerr.Invalid("needed_information is too long")
 	}
 	var body strings.Builder
 	body.WriteString(p.NeededInformation)
 	if len(p.Questions) > 0 {
-		body.WriteString("\n\n### 質問\n")
+		body.WriteString("\n\n### Questions\n")
 		for i, q := range p.Questions {
 			fmt.Fprintf(&body, "%d. %s\n", i+1, q)
 		}
@@ -82,7 +82,7 @@ func (s *Store) RequestInformation(ctx context.Context, p RequestInformationPara
 			return err
 		}
 		if t.AssignedAgent != p.AgentID {
-			return bridgeerr.Forbidden("このタスクを保持していません: %s", p.TaskID)
+			return bridgeerr.Forbidden("you do not hold this task: %s", p.TaskID)
 		}
 		if p.LeaseID != "" {
 			if be := s.requireLease(t, p.LeaseID); be != nil {
@@ -90,7 +90,7 @@ func (s *Store) RequestInformation(ctx context.Context, p RequestInformationPara
 			}
 		}
 		if t.Status == model.StatusWaitingInformation {
-			// 追加の要求は許可する(状態は変えない)。
+			// Additional requests are allowed and do not change the state.
 			c.Kind = model.CommentKindInfoRequest
 		} else {
 			if err := s.setStatus(ctx, tx, p.TaskID, t.Status, model.StatusWaitingInformation,
@@ -111,27 +111,27 @@ func (s *Store) RequestInformation(ctx context.Context, p RequestInformationPara
 	}
 	if t, err := s.GetTask(ctx, p.TaskID); err == nil {
 		_ = s.opt.Notifier.EnqueueComment(ctx, t, c)
-		_ = s.opt.Notifier.EnqueueStatus(ctx, t, "追加情報を要求しました")
+		_ = s.opt.Notifier.EnqueueStatus(ctx, t, "information requested")
 	}
 	s.opt.Audit.Record(ctx, AuditEvent{Actor: p.AgentID, Action: "request_information",
 		TaskID: p.TaskID, Result: "ok", Detail: string(newStatus)})
 	return c, nil
 }
 
-// ProvideInformationParams は provide_information の入力です。
+// ProvideInformationParams is the input of provide_information.
 type ProvideInformationParams struct {
 	CommentID int64
 	Body      string
 	Provider  string
 }
 
-// ProvideInformation は情報要求に回答し、タスクを claimed に戻します。
+// ProvideInformation answers a request and returns the task to the queue.
 func (s *Store) ProvideInformation(ctx context.Context, p ProvideInformationParams) (*model.Comment, *model.Task, error) {
 	if strings.TrimSpace(p.Body) == "" {
-		return nil, nil, bridgeerr.Invalid("body は必須です")
+		return nil, nil, bridgeerr.Invalid("body is required")
 	}
 	if len(p.Body) > s.opt.MaxCommentLen {
-		return nil, nil, bridgeerr.Invalid("body が長すぎます")
+		return nil, nil, bridgeerr.Invalid("body is too long")
 	}
 	var reply *model.Comment
 	var taskID string
@@ -141,7 +141,7 @@ func (s *Store) ProvideInformation(ctx context.Context, p ProvideInformationPara
 			return err
 		}
 		if orig.Kind != model.CommentKindInfoRequest {
-			return bridgeerr.Invalid("指定したコメントは情報要求ではありません")
+			return bridgeerr.Invalid("the given comment is not an information request")
 		}
 		taskID = orig.TaskID
 		t, err := s.getTaskTx(ctx, tx, taskID)
@@ -161,7 +161,7 @@ func (s *Store) ProvideInformation(ctx context.Context, p ProvideInformationPara
 			return err
 		}
 		reply.ID = id
-		// waiting-information のタスクは回答後に再開可能にする。
+		// Make waiting-information tasks workable again after an answer.
 		if t.Status == model.StatusWaitingInformation {
 			if _, err := tx.ExecContext(ctx, `UPDATE tasks SET status = 'queued',
 				lease_id = NULL, lease_expires_at = NULL, updated_at = ?
@@ -180,7 +180,7 @@ func (s *Store) ProvideInformation(ctx context.Context, p ProvideInformationPara
 		return nil, nil, err
 	}
 	_ = s.opt.Notifier.EnqueueComment(ctx, t, reply)
-	_ = s.opt.Notifier.EnqueueStatus(ctx, t, "追加情報が提供されました")
+	_ = s.opt.Notifier.EnqueueStatus(ctx, t, "information provided")
 	s.opt.Audit.Record(ctx, AuditEvent{Actor: p.Provider, Action: "provide_information",
 		TaskID: taskID, Result: "ok"})
 	return reply, t, nil
@@ -195,7 +195,7 @@ func (s *Store) getCommentTx(ctx context.Context, tx execer, id int64) (*model.C
 		Scan(&c.ID, &c.TaskID, &c.Author, &c.AuthorName, &kind, &c.Body,
 			&c.RelatedWorkItemID, &c.Reason, &answered, &created)
 	if err == sql.ErrNoRows {
-		return nil, bridgeerr.NotFound("コメントが見つかりません: %d", id)
+		return nil, bridgeerr.NotFound("comment not found: %d", id)
 	}
 	if err != nil {
 		return nil, err
@@ -208,7 +208,7 @@ func (s *Store) getCommentTx(ctx context.Context, tx execer, id int64) (*model.C
 	return &c, nil
 }
 
-// ListInformationRequests は未回答/全ての情報要求を返します。
+// ListInformationRequests returns information requests.
 func (s *Store) ListInformationRequests(ctx context.Context, taskID string, unanswered bool, limit, offset int) ([]*model.Comment, int, error) {
 	where := " WHERE kind = 'information-request'"
 	args := []any{}
@@ -249,7 +249,7 @@ func (s *Store) ListInformationRequests(ctx context.Context, taskID string, unan
 	return out, total, rows.Err()
 }
 
-// commentCount はタスクのコメント件数を返します。
+// commentCount returns the number of comments of a task.
 func (s *Store) commentCount(ctx context.Context, taskID string) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_comments WHERE task_id = ?`, taskID).Scan(&n)

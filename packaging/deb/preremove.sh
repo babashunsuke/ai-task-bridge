@@ -1,5 +1,5 @@
 #!/bin/sh
-# prerm: パッケージ削除前
+# prerm: runs before the package is removed
 set -e
 
 case "$1" in
@@ -9,7 +9,7 @@ case "$1" in
     fi
     ;;
   upgrade|failed-upgrade)
-    # アップグレード時はサービスを停止しない(nfpm が daemon-reload する)
+    # Do not stop the service during an upgrade (nfpm runs daemon-reload).
     ;;
 esac
 

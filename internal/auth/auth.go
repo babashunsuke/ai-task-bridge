@@ -1,4 +1,4 @@
-// Package auth はクライアント認証と認可を担当します。
+// Package auth handles client authentication and authorization.
 package auth
 
 import (
@@ -14,7 +14,7 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/bridgeerr"
 )
 
-// Role はクライアントのロールです。
+// Role is the client role.
 type Role string
 
 const (
@@ -24,7 +24,7 @@ const (
 	RoleAdmin     Role = "admin"
 )
 
-// IsValid はロールが有効かを返します。
+// IsValid reports whether the role is valid.
 func (r Role) IsValid() bool {
 	switch r {
 	case RoleRequester, RoleWorker, RoleObserver, RoleAdmin:
@@ -33,7 +33,7 @@ func (r Role) IsValid() bool {
 	return false
 }
 
-// Principal は認証済みクライアントです。agent_id はサーバ側で確定し、クライアントは指定できません。
+// Principal is an authenticated client. The server derives agent_id; clients cannot set it.
 type Principal struct {
 	AgentID            string   `json:"agent_id"`
 	AgentName          string   `json:"agent_name"`
@@ -45,7 +45,7 @@ type Principal struct {
 	TokenSHA256        string   `json:"-"`
 }
 
-// HasProject はプロジェクトの担当可否を返します。空リストは「すべて」を意味します。
+// HasProject reports whether the principal may access the project. An empty list means all.
 func (p *Principal) HasProject(project string) bool {
 	if len(p.SupportedProjects) == 0 || p.Role == RoleAdmin {
 		return true
@@ -58,7 +58,7 @@ func (p *Principal) HasProject(project string) bool {
 	return false
 }
 
-// HasTaskType は作業種別の担当可否を返します。
+// HasTaskType reports whether the principal supports the task type.
 func (p *Principal) HasTaskType(taskType string) bool {
 	if len(p.SupportedTaskTypes) == 0 || p.Role == RoleAdmin {
 		return true
@@ -71,28 +71,28 @@ func (p *Principal) HasTaskType(taskType string) bool {
 	return false
 }
 
-// Authenticator はトークンから Principal を解決します。
+// Authenticator resolves a Principal from a token.
 type Authenticator struct {
 	db *sql.DB
 }
 
-// New は Authenticator を生成します。
+// New creates an Authenticator.
 func New(db *sql.DB) *Authenticator {
 	return &Authenticator{db: db}
 }
 
-// HashToken はトークンの SHA-256(hex) を返します。
+// HashToken returns the SHA-256 (hex) of a token.
 func HashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
 
-// ErrUnauthenticated は認証失敗を表します。
+// ErrUnauthenticated indicates failed authentication.
 var ErrUnauthenticated = bridgeerr.New(bridgeerr.CodeUnauthenticated, false,
-	"認証情報が不正または不足しています").
-	WithDetails("hint", "Authorization: Bearer <token> または X-API-Key を指定してください")
+	"missing or invalid credentials").
+	WithDetails("hint", "send Authorization: Bearer <token> or X-API-Key")
 
-// Authenticate はトークンを検証して Principal を返します。
+// Authenticate verifies a token and returns the Principal.
 func (a *Authenticator) Authenticate(ctx context.Context, token string) (*Principal, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
@@ -113,16 +113,16 @@ func (a *Authenticator) Authenticate(ctx context.Context, token string) (*Princi
 	if err != nil {
 		return nil, err
 	}
-	// DB 検索で一致しているが、念のため定数時間比較を行う。
+	// The database lookup matched; still compare in constant time as a safeguard.
 	if subtle.ConstantTimeCompare([]byte(p.TokenSHA256), []byte(sum)) != 1 {
 		return nil, ErrUnauthenticated
 	}
 	if enabled == 0 {
-		return nil, bridgeerr.New(bridgeerr.CodeForbidden, false, "このクライアントは無効化されています")
+		return nil, bridgeerr.New(bridgeerr.CodeForbidden, false, "this client is disabled")
 	}
 	p.Role = Role(role)
 	if !p.Role.IsValid() {
-		return nil, bridgeerr.New(bridgeerr.CodeForbidden, false, "ロールが不正です: %s", role)
+		return nil, bridgeerr.New(bridgeerr.CodeForbidden, false, "invalid role: %s", role)
 	}
 	p.Capabilities = decodeList(caps)
 	p.SupportedProjects = decodeList(projects)
@@ -148,7 +148,7 @@ func decodeList(raw string) []string {
 	return out
 }
 
-// AgentRecord はエージェント登録内容です。
+// AgentRecord is the data used to register an agent.
 type AgentRecord struct {
 	AgentID            string
 	AgentName          string
@@ -157,20 +157,20 @@ type AgentRecord struct {
 	Capabilities       []string
 	SupportedProjects  []string
 	SupportedTaskTypes []string
-	Token              string // 平文。保存時はハッシュ化される。
+	Token              string // plaintext; hashed before storage
 	Enabled            bool
 }
 
-// UpsertAgent はエージェントを登録・更新します。token が空なら既存トークンを維持します。
+// UpsertAgent registers or updates an agent. An empty token keeps the existing one.
 func (a *Authenticator) UpsertAgent(ctx context.Context, r AgentRecord) error {
 	if r.AgentID == "" {
-		return bridgeerr.Invalid("agent_id は必須です")
+		return bridgeerr.Invalid("agent_id is required")
 	}
 	if !r.Role.IsValid() {
-		return bridgeerr.Invalid("role が不正です: %s", r.Role)
+		return bridgeerr.Invalid("invalid role: %s", r.Role)
 	}
 	if r.Token == "" {
-		return bridgeerr.Invalid("token は必須です")
+		return bridgeerr.Invalid("token is required")
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	enabled := 0
@@ -210,7 +210,7 @@ func toJSONList(v []string) string {
 	return b.String()
 }
 
-// ListAgents は登録済みエージェント一覧を返します(トークンは含めません)。
+// ListAgents returns registered agents without tokens.
 func (a *Authenticator) ListAgents(ctx context.Context) ([]*Principal, error) {
 	rows, err := a.db.QueryContext(ctx, `SELECT agent_id, agent_name, hostname, role,
 		capabilities_json, supported_projects_json, supported_task_types_json, enabled
@@ -237,7 +237,7 @@ func (a *Authenticator) ListAgents(ctx context.Context) ([]*Principal, error) {
 	return out, rows.Err()
 }
 
-// DisableAgent はエージェントを無効化します。
+// DisableAgent disables an agent.
 func (a *Authenticator) DisableAgent(ctx context.Context, agentID string) error {
 	res, err := a.db.ExecContext(ctx, `UPDATE agents SET enabled = 0, updated_at = ? WHERE agent_id = ?`,
 		time.Now().UTC().Format(time.RFC3339), agentID)
@@ -246,7 +246,7 @@ func (a *Authenticator) DisableAgent(ctx context.Context, agentID string) error 
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return bridgeerr.NotFound("エージェントが見つかりません: %s", agentID)
+		return bridgeerr.NotFound("agent not found: %s", agentID)
 	}
 	return nil
 }

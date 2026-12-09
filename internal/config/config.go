@@ -1,4 +1,4 @@
-// Package config は設定ファイル(YAML)の読み込みと検証を担当します。
+// Package config loads and validates the YAML configuration file.
 package config
 
 import (
@@ -12,7 +12,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Config はサーバ全体の設定です。秘密情報は含めず、Credentials 名のみを保持します。
+// Config is the full server configuration. It never holds secrets, only
+// credential names.
 type Config struct {
 	Server    ServerConfig    `yaml:"server"`
 	Database  DatabaseConfig  `yaml:"database"`
@@ -55,8 +56,8 @@ type GiteaConfig struct {
 	TimeoutSeconds      int    `yaml:"timeout_seconds"`
 }
 
-// ProjectConfig は「製品のまとまり」です。1つのプロジェクトは複数の
-// リポジトリを持てます(Gitea の Issue 登録先)。
+// ProjectConfig is a logical product. A project can span multiple
+// repositories (Gitea issue targets).
 type ProjectConfig struct {
 	Key          string             `yaml:"key"`
 	Name         string             `yaml:"name"`
@@ -64,19 +65,19 @@ type ProjectConfig struct {
 	Repositories []RepositoryConfig `yaml:"repositories"`
 }
 
-// RepositoryConfig は Gitea のリポジトリ1つを表します。
+// RepositoryConfig describes one Gitea repository.
 type RepositoryConfig struct {
-	// Owner/Repo は Gitea のリポジトリを指定します(例: example-org / sample-product)。
+	// Owner and Repo identify the Gitea repository (e.g. example-org / sample-product).
 	Owner string `yaml:"owner"`
 	Repo  string `yaml:"repo"`
-	// Primary は Issue の既定の登録先です。各プロジェクトに1つだけ指定します。
+	// Primary marks the default issue target. Exactly one per project.
 	Primary bool `yaml:"primary"`
-	// TaskTypes を指定すると、その作業種別のタスクはこのリポジトリに登録されます。
-	// 未指定のリポジトリは primary 指定時のみ既定先として使われます。
+	// TaskTypes routes tasks of these types to this repository.
+	// Repositories without TaskTypes are only used when marked primary.
 	TaskTypes []string `yaml:"task_types"`
 }
 
-// FullName は Gitea の "owner/repo" 表記を返します。
+// FullName returns the "owner/repo" form.
 func (r RepositoryConfig) FullName() string {
 	if r.Owner == "" || r.Repo == "" {
 		return ""
@@ -84,8 +85,8 @@ func (r RepositoryConfig) FullName() string {
 	return r.Owner + "/" + r.Repo
 }
 
-// RepositoryForTaskType は作業種別に該当するリポジトリを返します。
-// 該当が無ければ primary を返します。
+// RepositoryForTaskType returns the repository for a task type.
+// If nothing matches, the primary repository is returned.
 func (p ProjectConfig) RepositoryForTaskType(taskType string) (RepositoryConfig, bool) {
 	for _, r := range p.Repositories {
 		for _, tt := range r.TaskTypes {
@@ -120,20 +121,20 @@ type LogConfig struct {
 	Format string `yaml:"format"`
 }
 
-// RetentionConfig はデータ保持の方針と自動クリーンアップの設定です。
+// RetentionConfig controls data retention and automatic cleanup.
 //
-// クリーンアップは「完了 + 元システムへ反映済み(acknowledge_result)」のタスクだけを
-// 対象にします。未レビューの結果を持つタスクや未反映のタスクは対象外です。
+// Cleanup only targets tasks that are completed and acknowledged to the source
+// system. Tasks with unreviewed results, or not yet acknowledged, are excluded.
 type RetentionConfig struct {
-	// Enabled は自動クリーンアップを有効にします(既定: false)。
+	// Enabled turns on the daily cleanup (default: false).
 	Enabled bool `yaml:"enabled"`
-	// RunAt は日次の実行時刻(HH:MM, サーバのローカル時刻)。
+	// RunAt is the daily run time (HH:MM, server local time).
 	RunAt string `yaml:"run_at"`
-	// CompletedTaskDays は完了タスクの成果物を削除するまでの日数。
+	// CompletedTaskDays is how long to keep artifacts of completed tasks.
 	CompletedTaskDays int `yaml:"completed_task_days"`
-	// AuditDays は監査ログを削除するまでの日数(0 で削除しない)。
+	// AuditDays is how long to keep audit logs (0 keeps them forever).
 	AuditDays int `yaml:"audit_days"`
-	// BackupDir は `ai-task-bridge-cli backup` の既定の出力先。
+	// BackupDir is the default output directory for `ai-task-bridge-cli backup`.
 	BackupDir string `yaml:"backup_dir"`
 }
 
@@ -145,17 +146,17 @@ type LimitsConfig struct {
 	MaxPageSize       int `yaml:"max_page_size"`
 }
 
-// LeaseDuration はリース有効期間を返します。
+// LeaseDuration returns the lease duration.
 func (c *Config) LeaseDuration() time.Duration {
 	return time.Duration(c.Lease.DurationSeconds) * time.Second
 }
 
-// HeartbeatInterval は推奨ハートビート間隔を返します。
+// HeartbeatInterval returns the recommended heartbeat interval.
 func (c *Config) HeartbeatInterval() time.Duration {
 	return time.Duration(c.Lease.HeartbeatSeconds) * time.Second
 }
 
-// Project はキーからプロジェクト設定を引きます。
+// Project looks up a project by key.
 func (c *Config) Project(key string) (ProjectConfig, bool) {
 	for _, p := range c.Projects {
 		if p.Key == key {
@@ -165,7 +166,7 @@ func (c *Config) Project(key string) (ProjectConfig, bool) {
 	return ProjectConfig{}, false
 }
 
-// ProjectKeys は設定済みプロジェクトキー一覧を返します。
+// ProjectKeys returns every configured project key.
 func (c *Config) ProjectKeys() []string {
 	keys := make([]string, 0, len(c.Projects))
 	for _, p := range c.Projects {
@@ -174,17 +175,17 @@ func (c *Config) ProjectKeys() []string {
 	return keys
 }
 
-// Load はファイルから設定を読み込み、既定値を補完し、検証します。
+// Load reads, defaults, and validates the configuration file.
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("設定ファイルを読み込めません: %w", err)
+		return nil, fmt.Errorf("cannot read the configuration file: %w", err)
 	}
 	var c Config
 	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	dec.KnownFields(true)
 	if err := dec.Decode(&c); err != nil {
-		return nil, fmt.Errorf("設定ファイルを解析できません: %w", err)
+		return nil, fmt.Errorf("cannot parse the configuration file: %w", err)
 	}
 	c.applyDefaults()
 	if err := c.Validate(); err != nil {
@@ -222,7 +223,7 @@ func (c *Config) applyDefaults() {
 		c.Storage.MaxFileBytes = 1 << 30 // 1GiB
 	}
 	if c.Storage.MaxUploadBytes == 0 {
-		c.Storage.MaxUploadBytes = 1 << 20 // 1MiB (MCP経由)
+		c.Storage.MaxUploadBytes = 1 << 20 // 1MiB over MCP
 	}
 	if c.Gitea.SyncIntervalSeconds == 0 {
 		c.Gitea.SyncIntervalSeconds = 30
@@ -286,64 +287,64 @@ func (c *Config) applyDefaults() {
 	}
 }
 
-// Validate は設定の整合性を検証します。
+// Validate checks the configuration for consistency.
 func (c *Config) Validate() error {
 	var errs []error
 	if c.Server.Listen == "" {
-		errs = append(errs, errors.New("server.listen は必須です"))
+		errs = append(errs, errors.New("server.listen is required"))
 	}
 	if !strings.HasPrefix(c.Server.MCPPath, "/") {
-		errs = append(errs, errors.New("server.mcp_path は / で始まる必要があります"))
+		errs = append(errs, errors.New("server.mcp_path must start with /"))
 	}
 	if c.Database.Path == "" {
-		errs = append(errs, errors.New("database.path は必須です"))
+		errs = append(errs, errors.New("database.path is required"))
 	}
 	if !filepath.IsAbs(c.Storage.Root) {
-		errs = append(errs, errors.New("storage.root は絶対パスである必要があります"))
+		errs = append(errs, errors.New("storage.root must be an absolute path"))
 	}
 	switch c.Log.Level {
 	case "debug", "info", "warn", "error":
 	default:
-		errs = append(errs, fmt.Errorf("log.level が不正です: %q", c.Log.Level))
+		errs = append(errs, fmt.Errorf("invalid log.level: %q", c.Log.Level))
 	}
 	switch c.Log.Format {
 	case "json", "text":
 	default:
-		errs = append(errs, fmt.Errorf("log.format が不正です: %q", c.Log.Format))
+		errs = append(errs, fmt.Errorf("invalid log.format: %q", c.Log.Format))
 	}
 	if c.Retention.Enabled {
 		if _, err := time.Parse("15:04", c.Retention.RunAt); err != nil {
-			errs = append(errs, fmt.Errorf("retention.run_at は HH:MM 形式で指定してください: %q", c.Retention.RunAt))
+			errs = append(errs, fmt.Errorf("retention.run_at must be in HH:MM form: %q", c.Retention.RunAt))
 		}
 		if c.Retention.CompletedTaskDays < 0 {
-			errs = append(errs, errors.New("retention.completed_task_days は 0 以上で指定してください"))
+			errs = append(errs, errors.New("retention.completed_task_days must be 0 or greater"))
 		}
 	}
 	if c.Gitea.Enabled && c.Gitea.URL == "" {
-		errs = append(errs, errors.New("gitea.enabled=true の場合 gitea.url は必須です"))
+		errs = append(errs, errors.New("gitea.url is required when gitea.enabled=true"))
 	}
 	seen := map[string]bool{}
 	for _, p := range c.Projects {
 		if p.Key == "" {
-			errs = append(errs, errors.New("projects[].key は必須です"))
+			errs = append(errs, errors.New("projects[].key is required"))
 			continue
 		}
 		if seen[p.Key] {
-			errs = append(errs, fmt.Errorf("projects のキーが重複しています: %s", p.Key))
+			errs = append(errs, fmt.Errorf("duplicate project key: %s", p.Key))
 		}
 		seen[p.Key] = true
 		if len(p.Repositories) == 0 && c.Gitea.Enabled {
-			errs = append(errs, fmt.Errorf("project %s: repositories を1件以上指定してください", p.Key))
+			errs = append(errs, fmt.Errorf("project %s: at least one repositories entry is required", p.Key))
 		}
 		primaries := 0
 		repoSeen := map[string]bool{}
 		for i, r := range p.Repositories {
 			if r.Owner == "" || r.Repo == "" {
-				errs = append(errs, fmt.Errorf("project %s: repositories[%d] に owner と repo が必要です", p.Key, i))
+				errs = append(errs, fmt.Errorf("project %s: repositories[%d] needs owner and repo", p.Key, i))
 				continue
 			}
 			if repoSeen[r.FullName()] {
-				errs = append(errs, fmt.Errorf("project %s: repositories が重複しています: %s", p.Key, r.FullName()))
+				errs = append(errs, fmt.Errorf("project %s: duplicate repository: %s", p.Key, r.FullName()))
 			}
 			repoSeen[r.FullName()] = true
 			if r.Primary {
@@ -352,7 +353,7 @@ func (c *Config) Validate() error {
 		}
 		if len(p.Repositories) > 0 && primaries != 1 {
 			errs = append(errs, fmt.Errorf(
-				"project %s: repositories のうち primary: true をちょうど1つ指定してください(現在 %d 個)", p.Key, primaries))
+				"project %s: exactly one repositories entry must set primary: true (found %d)", p.Key, primaries))
 		}
 	}
 	return errors.Join(errs...)

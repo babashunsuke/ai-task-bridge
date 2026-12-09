@@ -11,55 +11,55 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/task"
 )
 
-// ================= 作業結果管理 =================
+// ================= Results =================
 
 type TestCaseIn struct {
-	Name     string `json:"name" jsonschema:"テスト名"`
-	Executed bool   `json:"executed" jsonschema:"実施したか。未実施は false で登録してください"`
+	Name     string `json:"name" jsonschema:"test name"`
+	Executed bool   `json:"executed" jsonschema:"whether it was run; record tests you did not run as false"`
 	Result   string `json:"result,omitempty" jsonschema:"passed/failed/skipped/blocked"`
-	Detail   string `json:"detail,omitempty" jsonschema:"詳細"`
+	Detail   string `json:"detail,omitempty" jsonschema:"details"`
 }
 
 type EnvironmentIn struct {
-	OS        string `json:"os,omitempty" jsonschema:"OS とバージョン"`
-	Software  string `json:"software_versions,omitempty" jsonschema:"対象ソフトウェアのバージョン"`
-	GitCommit string `json:"git_commit,omitempty" jsonschema:"検証した Git コミット"`
-	Host      string `json:"host,omitempty" jsonschema:"ホスト名"`
-	Notes     string `json:"notes,omitempty" jsonschema:"備考"`
+	OS        string `json:"os,omitempty" jsonschema:"OS and version"`
+	Software  string `json:"software_versions,omitempty" jsonschema:"software versions under test"`
+	GitCommit string `json:"git_commit,omitempty" jsonschema:"Git commit under test"`
+	Host      string `json:"host,omitempty" jsonschema:"hostname"`
+	Notes     string `json:"notes,omitempty" jsonschema:"notes"`
 }
 
 type ReproductionIn struct {
-	Steps           []string `json:"steps,omitempty" jsonschema:"再現手順"`
-	Expected        string   `json:"expected,omitempty" jsonschema:"期待される動作"`
-	Actual          string   `json:"actual,omitempty" jsonschema:"実際の動作"`
-	ReproCount      int      `json:"reproduction_count,omitempty" jsonschema:"再現回数"`
-	Passed          int      `json:"passed,omitempty" jsonschema:"成功件数"`
-	Failed          int      `json:"failed,omitempty" jsonschema:"失敗件数"`
-	CauseCandidates []string `json:"cause_candidates,omitempty" jsonschema:"原因候補"`
-	RelatedCode     []string `json:"related_source_code,omitempty" jsonschema:"関連ソースコード"`
-	ProposedFix     string   `json:"proposed_fix,omitempty" jsonschema:"修正案"`
-	RemainingIssues []string `json:"remaining_issues,omitempty" jsonschema:"残存課題"`
-	NotExecuted     []string `json:"not_executed_tests,omitempty" jsonschema:"未実施のテスト"`
+	Steps           []string `json:"steps,omitempty" jsonschema:"reproduction steps"`
+	Expected        string   `json:"expected,omitempty" jsonschema:"expected behavior"`
+	Actual          string   `json:"actual,omitempty" jsonschema:"actual behavior"`
+	ReproCount      int      `json:"reproduction_count,omitempty" jsonschema:"number of reproduction attempts"`
+	Passed          int      `json:"passed,omitempty" jsonschema:"number of successes"`
+	Failed          int      `json:"failed,omitempty" jsonschema:"number of failures"`
+	CauseCandidates []string `json:"cause_candidates,omitempty" jsonschema:"candidate causes"`
+	RelatedCode     []string `json:"related_source_code,omitempty" jsonschema:"related source code"`
+	ProposedFix     string   `json:"proposed_fix,omitempty" jsonschema:"proposed fix"`
+	RemainingIssues []string `json:"remaining_issues,omitempty" jsonschema:"remaining issues"`
+	NotExecuted     []string `json:"not_executed_tests,omitempty" jsonschema:"tests not executed"`
 }
 
 type FactIn struct {
-	Statement string `json:"statement" jsonschema:"事実または推測の内容"`
-	Verified  bool   `json:"verified,omitempty" jsonschema:"テスト等で確認済みか"`
-	Evidence  string `json:"evidence,omitempty" jsonschema:"根拠(ログ名など)"`
+	Statement string `json:"statement" jsonschema:"the fact or assumption"`
+	Verified  bool   `json:"verified,omitempty" jsonschema:"verified by tests or other evidence"`
+	Evidence  string `json:"evidence,omitempty" jsonschema:"evidence, e.g. log file name"`
 }
 
 type SubmitResultIn struct {
-	TaskID         string          `json:"task_id" jsonschema:"タスクID"`
-	LeaseID        string          `json:"lease_id" jsonschema:"リースID"`
-	Summary        string          `json:"summary" jsonschema:"作業結果の概要"`
-	Markdown       string          `json:"markdown,omitempty" jsonschema:"人間向け本文(Markdown)。省略時は自動生成"`
+	TaskID         string          `json:"task_id" jsonschema:"task ID"`
+	LeaseID        string          `json:"lease_id" jsonschema:"lease ID"`
+	Summary        string          `json:"summary" jsonschema:"summary of the work result"`
+	Markdown       string          `json:"markdown,omitempty" jsonschema:"human-readable body (Markdown); generated automatically if omitted"`
 	ReproStatus    string          `json:"repro_status,omitempty" jsonschema:"reproduced/not-reproduced/inconclusive/not-tested"`
-	Environment    *EnvironmentIn  `json:"environment,omitempty" jsonschema:"テスト環境"`
-	TestsPerformed []TestCaseIn    `json:"tests_performed,omitempty" jsonschema:"実施したテスト一覧"`
-	Reproduction   *ReproductionIn `json:"reproduction,omitempty" jsonschema:"BUG再現テストの詳細"`
-	Facts          []FactIn        `json:"facts,omitempty" jsonschema:"確認された事実"`
-	Assumptions    []FactIn        `json:"assumptions,omitempty" jsonschema:"推測・未確認事項"`
-	Artifacts      []string        `json:"artifacts,omitempty" jsonschema:"関連する成果物ID"`
+	Environment    *EnvironmentIn  `json:"environment,omitempty" jsonschema:"test environment"`
+	TestsPerformed []TestCaseIn    `json:"tests_performed,omitempty" jsonschema:"tests performed"`
+	Reproduction   *ReproductionIn `json:"reproduction,omitempty" jsonschema:"details of the bug reproduction test"`
+	Facts          []FactIn        `json:"facts,omitempty" jsonschema:"verified facts"`
+	Assumptions    []FactIn        `json:"assumptions,omitempty" jsonschema:"assumptions / unverified"`
+	Artifacts      []string        `json:"artifacts,omitempty" jsonschema:"related artifact IDs"`
 }
 
 type ResultOut struct {
@@ -96,10 +96,10 @@ func (h *handlers) submitResult(ctx context.Context, _ *mcp.CallToolRequest, in 
 	if err != nil {
 		return toolError(err)
 	}
-	// bug-reproduction では再現結果の明示を要求する(未実施を実施済み扱いしない)。
+	// bug-reproduction must state the reproduction outcome (never assume tests were run).
 	if t.TaskType == "bug-reproduction" && in.ReproStatus == "" {
 		return toolError(bridgeerr.Invalid(
-			"bug-reproduction では repro_status が必須です (reproduced/not-reproduced/inconclusive/not-tested)"))
+			"repro_status is required for bug-reproduction (reproduced/not-reproduced/inconclusive/not-tested)"))
 	}
 	payload := model.ResultPayload{Summary: in.Summary}
 	if in.Environment != nil {
@@ -144,8 +144,8 @@ func (h *handlers) submitResult(ctx context.Context, _ *mcp.CallToolRequest, in 
 }
 
 type GetResultIn struct {
-	TaskID string `json:"task_id" jsonschema:"タスクID"`
-	Run    int    `json:"run,omitempty" jsonschema:"実行回数(省略時は最新)"`
+	TaskID string `json:"task_id" jsonschema:"task ID"`
+	Run    int    `json:"run,omitempty" jsonschema:"run number (default: latest)"`
 }
 
 func (h *handlers) getResult(ctx context.Context, _ *mcp.CallToolRequest, in GetResultIn) (*mcp.CallToolResult, any, error) {
@@ -164,12 +164,12 @@ func (h *handlers) getResult(ctx context.Context, _ *mcp.CallToolRequest, in Get
 }
 
 type ListResultsIn struct {
-	TaskID       string `json:"task_id,omitempty" jsonschema:"タスクID"`
-	Project      string `json:"project,omitempty" jsonschema:"プロジェクト"`
-	ReproStatus  string `json:"repro_status,omitempty" jsonschema:"再現結果で絞り込み"`
+	TaskID       string `json:"task_id,omitempty" jsonschema:"task ID"`
+	Project      string `json:"project,omitempty" jsonschema:"project"`
+	ReproStatus  string `json:"repro_status,omitempty" jsonschema:"filter by reproduction status"`
 	ReviewStatus string `json:"review_status,omitempty" jsonschema:"pending/approved/revision-requested"`
-	Limit        int    `json:"limit,omitempty" jsonschema:"取得件数"`
-	Offset       int    `json:"offset,omitempty" jsonschema:"開始位置"`
+	Limit        int    `json:"limit,omitempty" jsonschema:"maximum number of items"`
+	Offset       int    `json:"offset,omitempty" jsonschema:"offset"`
 }
 
 type ListResultsOut struct {
@@ -206,9 +206,9 @@ func (h *handlers) listResults(ctx context.Context, _ *mcp.CallToolRequest, in L
 }
 
 type ReviewResultIn struct {
-	ResultID int64  `json:"result_id" jsonschema:"結果ID"`
-	Decision string `json:"decision" jsonschema:"approved または revision-requested"`
-	Comment  string `json:"comment,omitempty" jsonschema:"レビューコメント(revision-requested では必須)"`
+	ResultID int64  `json:"result_id" jsonschema:"result ID"`
+	Decision string `json:"decision" jsonschema:"approved or revision-requested"`
+	Comment  string `json:"comment,omitempty" jsonschema:"review comment (required for revision-requested)"`
 }
 
 func (h *handlers) reviewResult(ctx context.Context, _ *mcp.CallToolRequest, in ReviewResultIn) (*mcp.CallToolResult, any, error) {
@@ -224,8 +224,8 @@ func (h *handlers) reviewResult(ctx context.Context, _ *mcp.CallToolRequest, in 
 }
 
 type RequestRevisionIn struct {
-	ResultID int64  `json:"result_id" jsonschema:"結果ID"`
-	Comment  string `json:"comment" jsonschema:"修正・追加調査の内容"`
+	ResultID int64  `json:"result_id" jsonschema:"result ID"`
+	Comment  string `json:"comment" jsonschema:"what to correct or investigate further"`
 }
 
 func (h *handlers) requestRevision(ctx context.Context, _ *mcp.CallToolRequest, in RequestRevisionIn) (*mcp.CallToolResult, any, error) {
@@ -241,8 +241,8 @@ func (h *handlers) requestRevision(ctx context.Context, _ *mcp.CallToolRequest, 
 }
 
 type AcknowledgeResultIn struct {
-	ResultID int64  `json:"result_id" jsonschema:"結果ID"`
-	Note     string `json:"note,omitempty" jsonschema:"反映先と内容(例: Azure DevOps #12345 にコメント登録済み)"`
+	ResultID int64  `json:"result_id" jsonschema:"result ID"`
+	Note     string `json:"note,omitempty" jsonschema:"where and what was published, e.g. comment added to Azure DevOps #12345"`
 }
 
 func (h *handlers) acknowledgeResult(ctx context.Context, _ *mcp.CallToolRequest, in AcknowledgeResultIn) (*mcp.CallToolResult, any, error) {
@@ -258,8 +258,8 @@ func (h *handlers) acknowledgeResult(ctx context.Context, _ *mcp.CallToolRequest
 }
 
 type CompleteTaskIn struct {
-	TaskID string `json:"task_id" jsonschema:"タスクID"`
-	Note   string `json:"note,omitempty" jsonschema:"完了メモ"`
+	TaskID string `json:"task_id" jsonschema:"task ID"`
+	Note   string `json:"note,omitempty" jsonschema:"completion note"`
 }
 
 func (h *handlers) completeTask(ctx context.Context, _ *mcp.CallToolRequest, in CompleteTaskIn) (*mcp.CallToolResult, any, error) {

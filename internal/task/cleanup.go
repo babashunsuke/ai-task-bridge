@@ -11,23 +11,23 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/bridgeerr"
 )
 
-// CleanupParams はクリーンアップ対象の条件です。
+// CleanupParams are the conditions for a cleanup run.
 //
-// 安全装置(意図的に設定不可):
-//   - status が completed のみ
-//   - acknowledged_at が記録済み(元システムへ反映済み)のみ
-//   - review_status が pending / revision-requested の結果を持つタスクは除外
-//   - category が input の成果物は除外(再現に必要な入力)
+// Safety guards (intentionally not configurable):
+//   - only status = completed
+//   - only tasks already acknowledged to the source system
+//   - tasks with pending / revision-requested results are excluded
+//   - artifacts with category=input are excluded (inputs needed to reproduce)
 type CleanupParams struct {
-	// OlderThanDays はこの日数より前の updated_at を持つタスクを対象にします。
+	// OlderThanDays selects tasks whose updated_at is older than this many days.
 	OlderThanDays int
-	// AuditOlderThanDays はこの日数より前の監査ログを削除対象にします(0 なら削除しない)。
+	// AuditOlderThanDays selects audit logs older than this (0 keeps them).
 	AuditOlderThanDays int
-	// Now は基準時刻(テスト用。ゼロなら現在時刻)。
+	// Now is the reference time (for tests; zero means the current time).
 	Now time.Time
 }
 
-// CleanupTarget は削除対象の1タスクです。
+// CleanupTarget is one task selected for cleanup.
 type CleanupTarget struct {
 	TaskID         string `json:"task_id"`
 	Project        string `json:"project"`
@@ -37,7 +37,7 @@ type CleanupTarget struct {
 	ArtifactBytes  int64  `json:"artifact_bytes"`
 }
 
-// CleanupPlan は実行前の集計結果です。
+// CleanupPlan is the summary computed before applying cleanup.
 type CleanupPlan struct {
 	Tasks          []CleanupTarget `json:"tasks"`
 	TaskCount      int             `json:"task_count"`
@@ -49,9 +49,10 @@ type CleanupPlan struct {
 	SkippedPending int             `json:"skipped_unreviewed"`
 }
 
-// cleanupCandidateSelect は削除候補を抽出する SQL です。
+// cleanupCandidateSelect selects cleanup candidates.
 //
-// 「完了」「ADO 反映済み」「未レビュー結果なし」「期限超過」のすべてを満たすものだけを返します。
+// Only tasks that are completed, acknowledged, free of unreviewed results, and
+// past the retention period are returned.
 const cleanupCandidateSelect = `
 SELECT t.task_id, t.project, t.updated_at, t.acknowledged_at,
        COUNT(a.id),
@@ -72,10 +73,10 @@ WHERE t.status = 'completed'
 GROUP BY t.task_id
 ORDER BY t.updated_at ASC`
 
-// PlanCleanup は削除対象を集計します(削除は行いません)。
+// PlanCleanup summarises what would be deleted (it deletes nothing).
 func (s *Store) PlanCleanup(ctx context.Context, p CleanupParams) (*CleanupPlan, error) {
 	if p.OlderThanDays < 0 {
-		return nil, bridgeerr.Invalid("older_than_days は 0 以上で指定してください")
+		return nil, bridgeerr.Invalid("older_than_days must be 0 or greater")
 	}
 	now := p.Now
 	if now.IsZero() {
@@ -108,7 +109,7 @@ func (s *Store) PlanCleanup(ctx context.Context, p CleanupParams) (*CleanupPlan,
 	}
 	plan.TaskCount = len(plan.Tasks)
 
-	// 参考情報: 未レビューのため対象外にした件数
+	// informational: tasks excluded because of unreviewed results
 	var skipped int
 	if err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(DISTINCT t.task_id) FROM tasks t
@@ -119,7 +120,7 @@ func (s *Store) PlanCleanup(ctx context.Context, p CleanupParams) (*CleanupPlan,
 	}
 	plan.SkippedPending = skipped
 
-	// 監査ログ
+	// audit logs
 	if p.AuditOlderThanDays > 0 {
 		auditCutoff := now.AddDate(0, 0, -p.AuditOlderThanDays)
 		plan.AuditCutoff = auditCutoff.UTC().Format(time.RFC3339)
@@ -131,7 +132,7 @@ func (s *Store) PlanCleanup(ctx context.Context, p CleanupParams) (*CleanupPlan,
 	return plan, nil
 }
 
-// CleanupResult は実行結果です。
+// CleanupResult is the outcome of applying cleanup.
 type CleanupResult struct {
 	DeletedArtifacts int   `json:"deleted_artifacts"`
 	FreedBytes       int64 `json:"freed_bytes"`
@@ -139,17 +140,17 @@ type CleanupResult struct {
 	FailedArtifacts  int   `json:"failed_artifacts"`
 }
 
-// ApplyCleanup は削除を実行します。
+// ApplyCleanup performs the deletions.
 //
-// 成果物の実ファイルとメタデータを削除します。タスク・結果・コメントは残します
-// (履歴として軽く、再取得できない情報を含むため)。
+// Artifact files and metadata are deleted; tasks, results, and comments are kept
+// (they are small and hold information that cannot be re-obtained).
 func (s *Store) ApplyCleanup(ctx context.Context, p CleanupParams) (*CleanupPlan, *CleanupResult, error) {
 	plan, err := s.PlanCleanup(ctx, p)
 	if err != nil {
 		return nil, nil, err
 	}
 	if s.opt.Artifacts == nil {
-		return plan, nil, bridgeerr.New(bridgeerr.CodeInternal, false, "成果物ストレージが設定されていません")
+		return plan, nil, bridgeerr.New(bridgeerr.CodeInternal, false, "artifact storage is not configured")
 	}
 	res := &CleanupResult{}
 
@@ -163,7 +164,7 @@ func (s *Store) ApplyCleanup(ctx context.Context, p CleanupParams) (*CleanupPlan
 		res.FreedBytes += t.ArtifactBytes
 	}
 
-	// 監査ログの削除
+	// delete audit logs
 	if p.AuditOlderThanDays > 0 && plan.AuditLogs > 0 {
 		now := p.Now
 		if now.IsZero() {
@@ -187,7 +188,7 @@ func (s *Store) ApplyCleanup(ctx context.Context, p CleanupParams) (*CleanupPlan
 	return plan, res, nil
 }
 
-// deleteTaskArtifacts は1タスクの成果物(input 以外)を削除します。
+// deleteTaskArtifacts deletes the artifacts of one task except category=input.
 func (s *Store) deleteTaskArtifacts(ctx context.Context, taskID string) (deleted, failed int, err error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, relative_path FROM task_artifacts
@@ -211,7 +212,7 @@ func (s *Store) deleteTaskArtifacts(ctx context.Context, taskID string) (deleted
 	}
 
 	for _, it := range items {
-		// 実ファイルの削除。パス検証はストレージ実装に委ねる。
+		// Delete the real file. Path validation is left to the storage implementation.
 		if err := s.removeArtifactFile(it.rel); err != nil {
 			failed++
 			continue
@@ -225,45 +226,45 @@ func (s *Store) deleteTaskArtifacts(ctx context.Context, taskID string) (deleted
 	return deleted, failed, nil
 }
 
-// removeArtifactFile は保存領域内のファイルを削除します。領域外は拒否します。
+// removeArtifactFile deletes a file inside the storage root; outside paths are rejected.
 func (s *Store) removeArtifactFile(relPath string) error {
 	if relPath == "" {
-		return bridgeerr.Invalid("path が空です")
+		return bridgeerr.Invalid("path is empty")
 	}
 	if filepath.IsAbs(relPath) {
-		return bridgeerr.New(bridgeerr.CodePathRejected, false, "絶対パスは削除できません")
+		return bridgeerr.New(bridgeerr.CodePathRejected, false, "absolute paths cannot be deleted")
 	}
 	clean := filepath.Clean(relPath)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return bridgeerr.New(bridgeerr.CodePathRejected, false, "不正なパスです: %s", relPath)
+		return bridgeerr.New(bridgeerr.CodePathRejected, false, "invalid path: %s", relPath)
 	}
 	if s.opt.StorageRoot == "" {
-		return bridgeerr.New(bridgeerr.CodeInternal, false, "ストレージルートが未設定です")
+		return bridgeerr.New(bridgeerr.CodeInternal, false, "storage root is not configured")
 	}
 	abs := filepath.Join(s.opt.StorageRoot, clean)
 	rel, err := filepath.Rel(s.opt.StorageRoot, abs)
 	if err != nil || strings.HasPrefix(rel, "..") {
-		return bridgeerr.New(bridgeerr.CodePathRejected, false, "保存領域外です: %s", relPath)
+		return bridgeerr.New(bridgeerr.CodePathRejected, false, "outside the storage root: %s", relPath)
 	}
 	info, err := os.Lstat(abs)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil // 既に無い場合は成功扱い
+			return nil // already gone counts as success
 		}
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return bridgeerr.New(bridgeerr.CodePathRejected, false, "通常ファイルではありません: %s", relPath)
+		return bridgeerr.New(bridgeerr.CodePathRejected, false, "not a regular file: %s", relPath)
 	}
 	if err := os.Remove(abs); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	// 空になった run ディレクトリを掃除する(失敗は無視)
+	// remove emptied run directories (failures are ignored)
 	removeEmptyParents(filepath.Dir(abs), s.opt.StorageRoot)
 	return nil
 }
 
-// removeEmptyParents は保存領域内の空ディレクトリを上位へ向かって削除します。
+// removeEmptyParents deletes empty directories inside the storage root, walking upwards.
 func removeEmptyParents(dir, root string) {
 	for {
 		rel, err := filepath.Rel(root, dir)

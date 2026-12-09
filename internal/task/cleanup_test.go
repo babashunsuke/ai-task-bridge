@@ -11,7 +11,7 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/task"
 )
 
-// completeTask はタスクを completed まで進めます(結果あり・レビュー状態を指定)。
+// completeTask drives a task to completed with a result and the given review state.
 func completeTask(t *testing.T, s *task.Store, taskID string, review model.ReviewStatus, acknowledge bool) {
 	t.Helper()
 	ctx := context.Background()
@@ -24,7 +24,7 @@ func completeTask(t *testing.T, s *task.Store, taskID string, review model.Revie
 	}
 	r, err := s.SubmitResult(ctx, task.SubmitResultParams{
 		TaskID: taskID, LeaseID: c.LeaseID, AgentID: "worker-clean",
-		Summary: "結果", ReproStatus: model.ReproReproduced,
+		Summary: "result", ReproStatus: model.ReproReproduced,
 	})
 	if err != nil {
 		t.Fatalf("submit: %v", err)
@@ -35,18 +35,18 @@ func completeTask(t *testing.T, s *task.Store, taskID string, review model.Revie
 			t.Fatalf("approve: %v", err)
 		}
 		if acknowledge {
-			if _, err := s.AcknowledgeResult(ctx, r.ID, "ADO 反映済み", "ado-agent"); err != nil {
+			if _, err := s.AcknowledgeResult(ctx, r.ID, "acknowledged to ADO", "ado-agent"); err != nil {
 				t.Fatalf("acknowledge: %v", err)
 			}
 		}
 	case model.ReviewRevisionRequested:
-		if _, err := s.ReviewResult(ctx, r.ID, task.ReviewRevision, "再調査", "ado-agent"); err != nil {
+		if _, err := s.ReviewResult(ctx, r.ID, task.ReviewRevision, "investigate further", "ado-agent"); err != nil {
 			t.Fatalf("revision: %v", err)
 		}
 	case model.ReviewPending:
-		// 何もしない(pending のまま)
+		// do nothing (stays pending)
 	}
-	if _, err := s.CompleteTask(ctx, taskID, "完了", "ado-agent"); err != nil {
+	if _, err := s.CompleteTask(ctx, taskID, "done", "ado-agent"); err != nil {
 		t.Fatalf("complete: %v", err)
 	}
 }
@@ -55,20 +55,20 @@ func TestCleanupDeletesOnlyAcknowledgedCompletedTasks(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 
-	// 1. ADO 反映済みの完了タスク(対象になるべき)
-	okTask := createTask(t, s, "反映済み", "")
+	// 1. completed and acknowledged to ADO (should be a target)
+	okTask := createTask(t, s, "acknowledged", "")
 	completeTask(t, s, okTask.TaskID, model.ReviewApproved, true)
 
-	// 2. 完了だが結果が未レビュー(pending)→ 対象外
-	pendingTask := createTask(t, s, "未レビュー", "")
+	// 2. completed but the result is unreviewed (pending) -> excluded
+	pendingTask := createTask(t, s, "unreviewed", "")
 	completeTask(t, s, pendingTask.TaskID, model.ReviewPending, false)
 
-	// 3. 完了・承認済みだが ADO 未反映 → 対象外
-	unackedTask := createTask(t, s, "未反映", "")
+	// 3. completed and approved but not acknowledged -> excluded
+	unackedTask := createTask(t, s, "not acknowledged", "")
 	completeTask(t, s, unackedTask.TaskID, model.ReviewApproved, false)
 
-	// 4. 進行中 → 対象外
-	activeTask := createTask(t, s, "進行中", "")
+	// 4. in progress -> excluded
+	activeTask := createTask(t, s, "in progress", "")
 	if _, err := s.ClaimTask(ctx, task.ClaimParams{TaskID: activeTask.TaskID, AgentID: "w"}); err != nil {
 		t.Fatal(err)
 	}
@@ -78,28 +78,28 @@ func TestCleanupDeletesOnlyAcknowledgedCompletedTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	if plan.TaskCount != 1 {
-		t.Fatalf("対象件数が想定外です: %d (%+v)", plan.TaskCount, plan.Tasks)
+		t.Fatalf("unexpected target count: %d (%+v)", plan.TaskCount, plan.Tasks)
 	}
 	if plan.Tasks[0].TaskID != okTask.TaskID {
-		t.Fatalf("対象タスクが想定外です: %s", plan.Tasks[0].TaskID)
+		t.Fatalf("unexpected target task: %s", plan.Tasks[0].TaskID)
 	}
 	if plan.SkippedPending != 1 {
-		t.Fatalf("未レビュー除外件数が想定外です: %d", plan.SkippedPending)
+		t.Fatalf("unexpected number of excluded unreviewed tasks: %d", plan.SkippedPending)
 	}
 }
 
-// TestCleanupSkipsRevisionRequested は revision-requested の結果を持つタスクが
-// 対象外になることを確認します。
+// TestCleanupSkipsRevisionRequested verifies that tasks whose results are
+// are excluded.
 //
-// 状態遷移上 revision-requested の後は running に戻るため completed にはなれませんが、
-// 過去データや手動操作を想定し、DB 上で直接「完了 + revision-requested」を作って検証します。
+// Normally a revision request returns the task to running, so it cannot reach completed;
+// this test builds "completed + revision-requested" directly to cover legacy data.
 func TestCleanupSkipsRevisionRequested(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	tk := createTask(t, s, "修正依頼中", "")
+	tk := createTask(t, s, "revision requested", "")
 	completeTask(t, s, tk.TaskID, model.ReviewApproved, true)
 
-	// 承認済み結果を revision-requested に差し替える(完了状態は維持)
+	// switch the approved result to revision-requested (state stays completed)
 	if _, err := s.DBForCleanupTest().ExecContext(ctx,
 		`UPDATE task_results SET review_status = 'revision-requested' WHERE task_id = ?`,
 		tk.TaskID); err != nil {
@@ -111,38 +111,38 @@ func TestCleanupSkipsRevisionRequested(t *testing.T) {
 		t.Fatal(err)
 	}
 	if plan.TaskCount != 0 {
-		t.Fatalf("revision-requested のタスクが対象になっています: %+v", plan.Tasks)
+		t.Fatalf("a revision-requested task became a target: %+v", plan.Tasks)
 	}
 }
 
 func TestCleanupRespectsAgeCutoff(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	tk := createTask(t, s, "古いタスク", "")
+	tk := createTask(t, s, "old task", "")
 	completeTask(t, s, tk.TaskID, model.ReviewApproved, true)
 
-	// 期限に満たない(now から見て新しい)→ 対象外
+	// within the retention window (recent) -> excluded
 	plan, err := s.PlanCleanup(ctx, task.CleanupParams{OlderThanDays: 365, Now: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if plan.TaskCount != 0 {
-		t.Fatalf("期限内のタスクが対象になっています: %+v", plan.Tasks)
+		t.Fatalf("a task within the retention window became a target: %+v", plan.Tasks)
 	}
-	// 1年後から見れば対象
+	// a year later it becomes a target
 	plan, err = s.PlanCleanup(ctx, task.CleanupParams{OlderThanDays: 365, Now: time.Now().AddDate(1, 1, 0)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if plan.TaskCount != 1 {
-		t.Fatalf("期限超過のタスクが対象になっていません: %+v", plan.Tasks)
+		t.Fatalf("an expired task was not selected: %+v", plan.Tasks)
 	}
 }
 
 func TestApplyCleanupDeletesFilesButKeepsHistory(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	tk := createTask(t, s, "成果物あり", "")
+	tk := createTask(t, s, "with artifacts", "")
 	c, err := s.ClaimTask(ctx, task.ClaimParams{TaskID: tk.TaskID, AgentID: "worker-clean"})
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +150,7 @@ func TestApplyCleanupDeletesFilesButKeepsHistory(t *testing.T) {
 	if _, _, err := s.StartTask(ctx, tk.TaskID, c.LeaseID, "worker-clean"); err != nil {
 		t.Fatal(err)
 	}
-	// 成果物を2つ登録(logs と input)
+	// register two artifacts (logs and input)
 	logA, err := s.SaveArtifact(ctx, task.RegisterArtifactParams{
 		TaskID: tk.TaskID, Category: "logs", Filename: "a.log",
 		Data: []byte("log-a"), AgentID: "worker-clean",
@@ -167,7 +167,7 @@ func TestApplyCleanupDeletesFilesButKeepsHistory(t *testing.T) {
 	}
 	r, err := s.SubmitResult(ctx, task.SubmitResultParams{
 		TaskID: tk.TaskID, LeaseID: c.LeaseID, AgentID: "worker-clean",
-		Summary: "結果", ReproStatus: model.ReproReproduced,
+		Summary: "result", ReproStatus: model.ReproReproduced,
 		Artifacts: []string{logA.ID},
 	})
 	if err != nil {
@@ -176,7 +176,7 @@ func TestApplyCleanupDeletesFilesButKeepsHistory(t *testing.T) {
 	if _, err := s.ReviewResult(ctx, r.ID, task.ReviewApprove, "ok", "ado-agent"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AcknowledgeResult(ctx, r.ID, "反映", "ado-agent"); err != nil {
+	if _, err := s.AcknowledgeResult(ctx, r.ID, "published", "ado-agent"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CompleteTask(ctx, tk.TaskID, "", "ado-agent"); err != nil {
@@ -188,37 +188,37 @@ func TestApplyCleanupDeletesFilesButKeepsHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if plan.TaskCount != 1 || res.DeletedArtifacts != 1 {
-		t.Fatalf("削除結果が想定外です: plan=%d deleted=%d", plan.TaskCount, res.DeletedArtifacts)
+		t.Fatalf("unexpected deletion result: plan=%d deleted=%d", plan.TaskCount, res.DeletedArtifacts)
 	}
 
-	// logs の実ファイルは消え、input は残る
+	// the log file is deleted, the input file remains
 	root := s.StorageRootForTest()
 	if _, err := os.Stat(filepath.Join(root, logA.RelativePath)); !os.IsNotExist(err) {
-		t.Fatalf("logs のファイルが残っています: %v", err)
+		t.Fatalf("the log file still exists: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, inA.RelativePath)); err != nil {
-		t.Fatalf("input のファイルが消えています: %v", err)
+		t.Fatalf("the input file was deleted: %v", err)
 	}
 
-	// 履歴は残る(タスク・結果・メタデータ)
+	// history is kept (task, result, metadata)
 	if _, err := s.GetTask(ctx, tk.TaskID); err != nil {
-		t.Fatalf("タスク履歴が消えています: %v", err)
+		t.Fatalf("task history was deleted: %v", err)
 	}
 	if _, err := s.GetResult(ctx, tk.TaskID, 0); err != nil {
-		t.Fatalf("結果が消えています: %v", err)
+		t.Fatalf("the result was deleted: %v", err)
 	}
 	if _, err := s.GetArtifact(ctx, logA.ID); err != nil {
-		t.Fatalf("成果物メタデータが消えています: %v", err)
+		t.Fatalf("artifact metadata was deleted: %v", err)
 	}
 }
 
 func TestCleanupRejectsPathTraversal(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	tk := createTask(t, s, "パス検査", "")
+	tk := createTask(t, s, "path check", "")
 	completeTask(t, s, tk.TaskID, model.ReviewApproved, true)
 
-	// 保存領域外を指すパスを直接DBに入れても削除されないこと
+	// a path pointing outside the root must not be deleted, even if inserted directly
 	outside := filepath.Join(t.TempDir(), "outside.txt")
 	if err := os.WriteFile(outside, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
@@ -235,9 +235,9 @@ func TestCleanupRejectsPathTraversal(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.FailedArtifacts != 1 {
-		t.Fatalf("領域外パスが拒否されていません: %+v", res)
+		t.Fatalf("a path outside the root was not rejected: %+v", res)
 	}
 	if _, err := os.Stat(outside); err != nil {
-		t.Fatal("保存領域外のファイルが削除されました")
+		t.Fatal("a file outside the storage root was deleted")
 	}
 }

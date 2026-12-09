@@ -11,7 +11,7 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/model"
 )
 
-// SubmitResultParams は submit_result の入力です。
+// SubmitResultParams is the input of submit_result.
 type SubmitResultParams struct {
 	TaskID      string
 	LeaseID     string
@@ -23,16 +23,16 @@ type SubmitResultParams struct {
 	Artifacts   []string
 }
 
-// SubmitResult は作業結果を登録し、タスクを result-ready にします。
+// SubmitResult records a result and moves the task to result-ready.
 func (s *Store) SubmitResult(ctx context.Context, p SubmitResultParams) (*model.Result, error) {
 	if strings.TrimSpace(p.Summary) == "" {
-		return nil, bridgeerr.Invalid("summary は必須です")
+		return nil, bridgeerr.Invalid("summary is required")
 	}
 	if p.ReproStatus == "" {
 		p.ReproStatus = model.ReproNotTested
 	}
 	if !p.ReproStatus.IsValid() {
-		return nil, bridgeerr.Invalid("reproduction_status が不正です: %s", p.ReproStatus)
+		return nil, bridgeerr.Invalid("invalid reproduction_status: %s", p.ReproStatus)
 	}
 	if p.Payload.Summary == "" {
 		p.Payload.Summary = p.Summary
@@ -55,21 +55,21 @@ func (s *Store) SubmitResult(ctx context.Context, p SubmitResultParams) (*model.
 			return err
 		}
 		if task.AssignedAgent != p.AgentID {
-			return bridgeerr.Forbidden("このタスクを保持していません: %s", p.TaskID)
+			return bridgeerr.Forbidden("you do not hold this task: %s", p.TaskID)
 		}
 		if be := s.requireLease(task, p.LeaseID); be != nil {
 			return be
 		}
 		if task.Status != model.StatusRunning && task.Status != model.StatusClaimed {
 			return bridgeerr.New(bridgeerr.CodeInvalidStateTransition, false,
-				"作業中(running)のタスクのみ結果を提出できます(現在: %s)", task.Status).
+				"only running tasks can submit results (current: %s)", task.Status).
 				WithDetails("task_id", task.TaskID, "status", task.Status)
 		}
 		run = task.Attempt
 		if run <= 0 {
 			run = 1
 		}
-		// 同一 run への二重提出は拒否し、過去 run を上書きしない。
+		// Reject double submission for the same run so earlier runs are never overwritten.
 		res, err := tx.ExecContext(ctx, `INSERT INTO task_results
 			(task_id, run, submitted_by, summary, repro_status, payload_json, markdown,
 			 review_status, created_at) VALUES (?,?,?,?,?,?,?, 'pending', ?)`,
@@ -78,7 +78,7 @@ func (s *Store) SubmitResult(ctx context.Context, p SubmitResultParams) (*model.
 		if err != nil {
 			if strings.Contains(err.Error(), "UNIQUE constraint failed") {
 				return bridgeerr.New(bridgeerr.CodeConflict, false,
-					"この実行回数(run %d)の結果は既に提出済みです。再提出には retry_task で新しい実行を開始してください", run)
+					"a result for run %d has already been submitted; use retry_task to start a new run", run)
 			}
 			return err
 		}
@@ -93,7 +93,7 @@ func (s *Store) SubmitResult(ctx context.Context, p SubmitResultParams) (*model.
 			WHERE task_id = ? AND run = ?`, fmtTime(s.now()), task.TaskID, run); err != nil {
 			return err
 		}
-		// 成果物の run を現在の run に揃える。
+		// Align artifact runs with the current run.
 		if _, err := tx.ExecContext(ctx, `UPDATE task_artifacts SET run = ?
 			WHERE task_id = ? AND run = 0`, run, task.TaskID); err != nil {
 			return err
@@ -108,12 +108,12 @@ func (s *Store) SubmitResult(ctx context.Context, p SubmitResultParams) (*model.
 		return nil, err
 	}
 	if t, err := s.GetTask(ctx, p.TaskID); err == nil {
-		body := fmt.Sprintf("結果を提出しました(run %d, 再現結果: %s)\n\n%s",
+		body := fmt.Sprintf("Submitted result (run %d, reproduction status: %s)\n\n%s",
 			run, p.ReproStatus, markdown)
 		if c, err := s.addSystemComment(ctx, t.TaskID, p.AgentID, body); err == nil {
 			_ = s.opt.Notifier.EnqueueComment(ctx, t, c)
 		}
-		_ = s.opt.Notifier.EnqueueStatus(ctx, t, "作業結果を提出しました")
+		_ = s.opt.Notifier.EnqueueStatus(ctx, t, "work result submitted")
 	}
 	s.opt.Audit.Record(ctx, AuditEvent{Actor: p.AgentID, Action: "submit_result",
 		TaskID: p.TaskID, Result: "ok", Detail: string(p.ReproStatus)})
@@ -136,11 +136,11 @@ func (s *Store) addSystemComment(ctx context.Context, taskID, author, body strin
 	return c, nil
 }
 
-// GetResultByID は結果を取得します。
+// GetResultByID returns a result by ID.
 func (s *Store) GetResultByID(ctx context.Context, id int64) (*model.Result, error) {
 	r, err := scanResult(s.db.QueryRowContext(ctx, resultSelect+` WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, bridgeerr.NotFound("結果が見つかりません: %d", id)
+		return nil, bridgeerr.NotFound("result not found: %d", id)
 	}
 	return r, err
 }
@@ -175,7 +175,7 @@ func scanResult(row rowScanner) (*model.Result, error) {
 	return &r, nil
 }
 
-// GetResult はタスクの結果を取得します。run=0 なら最新です。
+// GetResult returns a task result; run=0 means the latest.
 func (s *Store) GetResult(ctx context.Context, taskID string, run int) (*model.Result, error) {
 	var r *model.Result
 	var err error
@@ -185,12 +185,12 @@ func (s *Store) GetResult(ctx context.Context, taskID string, run int) (*model.R
 		r, err = scanResult(s.db.QueryRowContext(ctx, resultSelect+` WHERE task_id = ? ORDER BY run DESC LIMIT 1`, taskID))
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, bridgeerr.NotFound("結果が見つかりません: %s (run=%d)", taskID, run)
+		return nil, bridgeerr.NotFound("result not found: %s (run=%d)", taskID, run)
 	}
 	return r, err
 }
 
-// ResultFilter は結果一覧の条件です。
+// ResultFilter filters the result list.
 type ResultFilter struct {
 	TaskID       string
 	Project      string
@@ -200,7 +200,7 @@ type ResultFilter struct {
 	Offset       int
 }
 
-// ListResults は結果一覧を返します。
+// ListResults returns results.
 func (s *Store) ListResults(ctx context.Context, f ResultFilter) ([]*model.Result, int, error) {
 	var conds []string
 	var args []any
@@ -249,7 +249,7 @@ func (s *Store) ListResults(ctx context.Context, f ResultFilter) ([]*model.Resul
 	return out, total, rows.Err()
 }
 
-// ReviewDecision はレビュー判定です。
+// ReviewDecision is a review outcome.
 type ReviewDecision string
 
 const (
@@ -257,15 +257,15 @@ const (
 	ReviewRevision ReviewDecision = "revision-requested"
 )
 
-// ReviewResult は結果を確認します。
+// ReviewResult records a review.
 func (s *Store) ReviewResult(ctx context.Context, resultID int64, decision ReviewDecision, comment, reviewer string) (*model.Result, error) {
 	switch decision {
 	case ReviewApprove, ReviewRevision:
 	default:
-		return nil, bridgeerr.Invalid("decision は approved か revision-requested を指定してください")
+		return nil, bridgeerr.Invalid("decision must be approved or revision-requested")
 	}
 	if decision == ReviewRevision && strings.TrimSpace(comment) == "" {
-		return nil, bridgeerr.Invalid("修正依頼の場合 comment は必須です")
+		return nil, bridgeerr.Invalid("comment is required when requesting a revision")
 	}
 	var taskID string
 	var r *model.Result
@@ -274,7 +274,7 @@ func (s *Store) ReviewResult(ctx context.Context, resultID int64, decision Revie
 		r, err = scanResult(tx.QueryRowContext(ctx, resultSelect+` WHERE id = ?`, resultID))
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return bridgeerr.NotFound("結果が見つかりません: %d", resultID)
+				return bridgeerr.NotFound("result not found: %d", resultID)
 			}
 			return err
 		}
@@ -292,7 +292,7 @@ func (s *Store) ReviewResult(ctx context.Context, resultID int64, decision Revie
 		if decision == ReviewApprove {
 			return s.setStatus(ctx, tx, taskID, t.Status, model.StatusReviewing, "")
 		}
-		// 修正依頼: running に戻し、再開できるよう新しいリースを発行する。
+		// Revision requested: return to running and issue a fresh lease so work can resume.
 		leaseID := newID()
 		expires := s.now().Add(s.opt.LeaseDuration)
 		if _, err := tx.ExecContext(ctx, `UPDATE tasks SET status = 'running', lease_id = ?,
@@ -302,7 +302,7 @@ func (s *Store) ReviewResult(ctx context.Context, resultID int64, decision Revie
 		}
 		_, err = s.addComment(ctx, tx, &model.Comment{
 			TaskID: taskID, Author: reviewer, Kind: model.CommentKindSystem,
-			Body: "修正・追加調査を依頼しました: " + comment,
+			Body: "Requested corrections or further investigation: " + comment,
 		})
 		return err
 	})
@@ -310,39 +310,39 @@ func (s *Store) ReviewResult(ctx context.Context, resultID int64, decision Revie
 		return nil, err
 	}
 	if t, err := s.GetTask(ctx, taskID); err == nil {
-		body := fmt.Sprintf("結果レビュー: %s\n\n%s", decision, comment)
+		body := fmt.Sprintf("Result review: %s\n\n%s", decision, comment)
 		if c, err := s.addSystemComment(ctx, taskID, reviewer, body); err == nil {
 			_ = s.opt.Notifier.EnqueueComment(ctx, t, c)
 		}
-		_ = s.opt.Notifier.EnqueueStatus(ctx, t, "結果レビュー: "+string(decision))
+		_ = s.opt.Notifier.EnqueueStatus(ctx, t, "Result review: "+string(decision))
 	}
 	s.opt.Audit.Record(ctx, AuditEvent{Actor: reviewer, Action: "review_result",
 		TaskID: taskID, Result: "ok", Detail: string(decision)})
 	return s.GetResultByID(ctx, resultID)
 }
 
-// AcknowledgeResult は元システムへの反映済みを記録し、タスクを published にします。
+// AcknowledgeResult records publication to the source system and moves the task to published.
 func (s *Store) AcknowledgeResult(ctx context.Context, resultID int64, note, actor string) (*model.Result, error) {
 	var taskID string
 	err := s.withTx(ctx, func(tx *sqlTx) error {
 		r, err := scanResult(tx.QueryRowContext(ctx, resultSelect+` WHERE id = ?`, resultID))
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return bridgeerr.NotFound("結果が見つかりません: %d", resultID)
+				return bridgeerr.NotFound("result not found: %d", resultID)
 			}
 			return err
 		}
 		taskID = r.TaskID
 		if r.ReviewStatus != model.ReviewApproved {
 			return bridgeerr.New(bridgeerr.CodeInvalidStateTransition, false,
-				"承認済みの結果のみ反映済みにできます(現在: %s)", r.ReviewStatus)
+				"only approved results can be acknowledged (current: %s)", r.ReviewStatus)
 		}
 		t, err := s.getTaskTx(ctx, tx, taskID)
 		if err != nil {
 			return err
 		}
-		// 反映済み日時を記録する。クリーンアップはこの値があるタスクだけを
-		// 対象にするため、未反映の証拠を消さずに済む。
+		// Record the publication time. Cleanup only targets tasks that have this value,
+		// so evidence that has not been published is never deleted.
 		if err := s.setStatus(ctx, tx, taskID, t.Status, model.StatusPublished,
 			"acknowledged_at = ?", fmtTime(s.now())); err != nil {
 			return err
@@ -353,7 +353,7 @@ func (s *Store) AcknowledgeResult(ctx context.Context, resultID int64, note, act
 		return nil, err
 	}
 	if t, err := s.GetTask(ctx, taskID); err == nil {
-		body := "元システムへの反映を確認しました"
+		body := "Confirmed publication to the source system"
 		if note != "" {
 			body += ": " + note
 		}
@@ -367,7 +367,7 @@ func (s *Store) AcknowledgeResult(ctx context.Context, resultID int64, note, act
 	return s.GetResultByID(ctx, resultID)
 }
 
-// CompleteTask はタスクを完了します。
+// CompleteTask completes a task.
 func (s *Store) CompleteTask(ctx context.Context, taskID, note, actor string) (*model.Task, error) {
 	err := s.withTx(ctx, func(tx *sqlTx) error {
 		t, err := s.getTaskTx(ctx, tx, taskID)
@@ -381,7 +381,7 @@ func (s *Store) CompleteTask(ctx context.Context, taskID, note, actor string) (*
 		if note != "" {
 			_, err = s.addComment(ctx, tx, &model.Comment{
 				TaskID: taskID, Author: actor, Kind: model.CommentKindSystem,
-				Body: "タスクを完了しました: " + note,
+				Body: "Task completed: " + note,
 			})
 		}
 		return err
@@ -399,40 +399,40 @@ func (s *Store) CompleteTask(ctx context.Context, taskID, note, actor string) (*
 	return t, nil
 }
 
-// RenderResultMarkdown は構造化結果から人間向け Markdown を生成します。
+// RenderResultMarkdown renders a human-readable Markdown document from a structured result.
 func RenderResultMarkdown(summary string, repro model.ReproStatus, p model.ResultPayload) string {
 	var b strings.Builder
-	b.WriteString("## 作業結果概要\n\n")
+	b.WriteString("## Result summary\n\n")
 	b.WriteString(summary + "\n\n")
 	if repro != "" {
-		b.WriteString("## 再現結果\n\n")
+		b.WriteString("## Reproduction status\n\n")
 		b.WriteString(fmt.Sprintf("`%s`\n\n", repro))
 	}
 	if e := p.Environment; e.OS != "" || e.Software != "" || e.GitCommit != "" || e.Host != "" {
-		b.WriteString("## テスト環境\n\n")
+		b.WriteString("## Test environment\n\n")
 		if e.OS != "" {
 			b.WriteString("- OS: " + e.OS + "\n")
 		}
 		if e.Software != "" {
-			b.WriteString("- ソフトウェア: " + e.Software + "\n")
+			b.WriteString("- Software: " + e.Software + "\n")
 		}
 		if e.GitCommit != "" {
-			b.WriteString("- Gitコミット: `" + e.GitCommit + "`\n")
+			b.WriteString("- Git commit: `" + e.GitCommit + "`\n")
 		}
 		if e.Host != "" {
-			b.WriteString("- ホスト: " + e.Host + "\n")
+			b.WriteString("- Host: " + e.Host + "\n")
 		}
 		if e.Notes != "" {
-			b.WriteString("- 備考: " + e.Notes + "\n")
+			b.WriteString("- Notes: " + e.Notes + "\n")
 		}
 		b.WriteString("\n")
 	}
 	if len(p.TestsPerformed) > 0 {
-		b.WriteString("## 実施したテスト\n\n| テスト | 実施 | 結果 | 詳細 |\n|---|---|---|---|\n")
+		b.WriteString("## Tests performed\n\n| Test | Executed | Result | Detail |\n|---|---|---|---|\n")
 		for _, tc := range p.TestsPerformed {
-			exec := "いいえ"
+			exec := "no"
 			if tc.Executed {
-				exec = "はい"
+				exec = "yes"
 			}
 			b.WriteString(fmt.Sprintf("| %s | %s | %s | %s |\n", tc.Name, exec, tc.Result, tc.Detail))
 		}
@@ -440,48 +440,48 @@ func RenderResultMarkdown(summary string, repro model.ReproStatus, p model.Resul
 	}
 	if r := p.Reproduction; r != nil {
 		if len(r.Steps) > 0 {
-			b.WriteString("## 再現手順\n\n")
+			b.WriteString("## Reproduction steps\n\n")
 			for i, s := range r.Steps {
 				b.WriteString(fmt.Sprintf("%d. %s\n", i+1, s))
 			}
 			b.WriteString("\n")
 		}
 		if r.Expected != "" {
-			b.WriteString("## 期待される動作\n\n" + r.Expected + "\n\n")
+			b.WriteString("## Expected behavior\n\n" + r.Expected + "\n\n")
 		}
 		if r.Actual != "" {
-			b.WriteString("## 実際の動作\n\n" + r.Actual + "\n\n")
+			b.WriteString("## Actual behavior\n\n" + r.Actual + "\n\n")
 		}
 		if r.ReproCount > 0 {
-			b.WriteString(fmt.Sprintf("## 再現回数\n\n%d 回\n\n", r.ReproCount))
+			b.WriteString(fmt.Sprintf("## Reproduction attempts\n\n%d\n\n", r.ReproCount))
 		}
-		b.WriteString(fmt.Sprintf("## テスト成否\n\n成功 %d 件 / 失敗 %d 件\n\n", r.Passed, r.Failed))
+		b.WriteString(fmt.Sprintf("## Test outcome\n\n%d passed / %d failed\n\n", r.Passed, r.Failed))
 		if len(r.CauseCandidates) > 0 {
-			b.WriteString("## 原因候補\n\n")
+			b.WriteString("## Candidate causes\n\n")
 			for _, c := range r.CauseCandidates {
 				b.WriteString("- " + c + "\n")
 			}
 			b.WriteString("\n")
 		}
 		if len(r.RelatedCode) > 0 {
-			b.WriteString("## 関連ソースコード\n\n")
+			b.WriteString("## Related source code\n\n")
 			for _, c := range r.RelatedCode {
 				b.WriteString("- `" + c + "`\n")
 			}
 			b.WriteString("\n")
 		}
 		if r.ProposedFix != "" {
-			b.WriteString("## 修正案\n\n" + r.ProposedFix + "\n\n")
+			b.WriteString("## Proposed fix\n\n" + r.ProposedFix + "\n\n")
 		}
 		if len(r.RemainingIssues) > 0 {
-			b.WriteString("## 残存課題\n\n")
+			b.WriteString("## Remaining issues\n\n")
 			for _, c := range r.RemainingIssues {
 				b.WriteString("- " + c + "\n")
 			}
 			b.WriteString("\n")
 		}
 		if len(r.NotExecuted) > 0 {
-			b.WriteString("## 未実施のテスト\n\n")
+			b.WriteString("## Tests not executed\n\n")
 			for _, c := range r.NotExecuted {
 				b.WriteString("- " + c + "\n")
 			}
@@ -489,25 +489,25 @@ func RenderResultMarkdown(summary string, repro model.ReproStatus, p model.Resul
 		}
 	}
 	if len(p.Facts) > 0 {
-		b.WriteString("## 確認された事実\n\n")
+		b.WriteString("## Verified facts\n\n")
 		for _, f := range p.Facts {
 			b.WriteString("- " + f.Statement)
 			if f.Evidence != "" {
-				b.WriteString(" (根拠: " + f.Evidence + ")")
+				b.WriteString(" (evidence: " + f.Evidence + ")")
 			}
 			b.WriteString("\n")
 		}
 		b.WriteString("\n")
 	}
 	if len(p.Assumptions) > 0 {
-		b.WriteString("## 推測・未確認事項\n\n")
+		b.WriteString("## Assumptions / unverified\n\n")
 		for _, f := range p.Assumptions {
 			b.WriteString("- " + f.Statement + "\n")
 		}
 		b.WriteString("\n")
 	}
 	if len(p.Artifacts) > 0 {
-		b.WriteString("## 成果物\n\n")
+		b.WriteString("## Artifacts\n\n")
 		for _, a := range p.Artifacts {
 			b.WriteString("- " + a + "\n")
 		}

@@ -4,185 +4,203 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// registerTools は全 MCP ツールを説明文付きで登録します。
+// registerTools registers every MCP tool with a description.
 func registerTools(srv *mcp.Server, h *handlers) {
-	// ---- 作業依頼・検索 ----
+	// ---- Task submission and lookup ----
 	addTool(srv, &mcp.Tool{
 		Name: "submit_task",
-		Description: "新しい作業依頼を登録します(requester/admin 用)。" +
-			"project は設定済みキー、task_type は bug-reproduction/test-plan/regression-test/" +
-			"integration-test/unit-test/code-analysis/code-review/root-cause-analysis/" +
-			"security-test/performance-test/documentation/technical-research/custom などを指定します。" +
-			"同じ idempotency_key で再送すると既存タスクを返します(重複登録されません)。" +
-			"Gitea Issue は非同期で作成されます。",
+		Description: "Submit a new work request (requester/admin). " +
+			"project must be a configured project key; task_type is one of " +
+			"bug-reproduction/test-plan/regression-test/integration-test/unit-test/" +
+			"code-analysis/code-review/root-cause-analysis/security-test/" +
+			"performance-test/documentation/technical-research/custom. " +
+			"Resending with the same idempotency_key returns the existing task " +
+			"(no duplicate is created). Gitea issues are created asynchronously.",
 	}, h.submitTask)
 
 	addTool(srv, &mcp.Tool{
 		Name: "list_tasks",
-		Description: "条件を指定してタスク一覧を取得します。status/task_type/project/priority/assigned_agent で絞り込み、" +
-			"limit(既定50,最大200)と offset でページングします。",
+		Description: "List tasks with optional filters: status, task_type, project, priority, " +
+			"assigned_agent. Paginate with limit (default 50, max 200) and offset.",
 	}, h.listTasks)
 
 	addTool(srv, &mcp.Tool{
 		Name: "get_task",
-		Description: "タスク詳細を取得します。依頼内容・制約・完了条件・最新結果・実行履歴・" +
-			"未回答の情報要求件数を含みます。",
+		Description: "Get full task details, including the request, constraints, acceptance " +
+			"criteria, latest result, run history, and the number of unanswered " +
+			"information requests.",
 	}, h.getTask)
 
 	addTool(srv, &mcp.Tool{
 		Name: "find_tasks",
-		Description: "キーワード(タイトル・本文・コメント)または元システムのワークアイテムIDでタスクを検索します。" +
-			"Azure DevOps の作業項目に対する既存依頼の確認に使います。",
+		Description: "Search tasks by keyword (title, description, comments) or by the source " +
+			"system's work item ID. Use this to check whether a request already exists " +
+			"for an Azure DevOps work item.",
 	}, h.findTasks)
 
 	addTool(srv, &mcp.Tool{
-		Name:        "cancel_task",
-		Description: "タスクをキャンセルします(requester/admin)。完了済み・キャンセル済みのタスクは変更できません。",
+		Name: "cancel_task",
+		Description: "Cancel a task (requester/admin). Completed or already cancelled tasks " +
+			"cannot be changed.",
 	}, h.cancelTask)
 
 	addTool(srv, &mcp.Tool{
 		Name: "retry_task",
-		Description: "タスクを再実行待ち(queued)に戻します(requester/admin)。" +
-			"attempt が増え、過去の実行結果は run 番号付きで保持されます。",
+		Description: "Return a task to the queue for another attempt (requester/admin). " +
+			"The attempt counter increases and previous results are preserved per run.",
 	}, h.retryTask)
 
-	// ---- AI による作業管理 ----
+	// ---- Work management by agents ----
 	addTool(srv, &mcp.Tool{
 		Name: "claim_task",
-		Description: "タスクを排他的に確保します(worker/admin)。成功すると lease_id と有効期限が返ります。" +
-			"作業中は heartbeat でリースを延長してください。他のエージェントが確保済みなら CONFLICT を返します。",
+		Description: "Claim a task exclusively (worker/admin). On success a lease_id and its " +
+			"expiry are returned. Extend the lease with heartbeat while working. " +
+			"Returns CONFLICT if another agent already holds the task.",
 	}, h.claimTask)
 
 	addTool(srv, &mcp.Tool{
 		Name: "claim_next_task",
-		Description: "条件に合う次に優先度の高い未処理タスクを確保します(worker/admin)。" +
-			"確保できるタスクが無い場合は task=null を返します。",
+		Description: "Claim the next highest-priority unclaimed task matching the filters " +
+			"(worker/admin). Returns task=null when nothing is available.",
 	}, h.claimNext)
 
 	addTool(srv, &mcp.Tool{
 		Name: "start_task",
-		Description: "作業を開始します(claimed→running)。共通ストレージに run ディレクトリを作成し、" +
-			"そのパスを返します。lease_id が必要です。",
+		Description: "Start working on a claimed task (claimed -> running). Creates the run " +
+			"directory in shared storage and returns its path. Requires lease_id.",
 	}, h.startTask)
 
 	addTool(srv, &mcp.Tool{
 		Name:        "release_task",
-		Description: "タスクを解放して未処理(queued)に戻します。他の AI が続きを実行できます。",
+		Description: "Release a task back to the queue so another agent can pick it up.",
 	}, h.releaseTask)
 
 	addTool(srv, &mcp.Tool{
-		Name:        "heartbeat",
-		Description: "作業継続を通知し、リースを延長します。リース期限切れになるとタスクは回収されます。",
+		Name: "heartbeat",
+		Description: "Report that work is still in progress and extend the lease. If the lease " +
+			"expires, the task is reclaimed.",
 	}, h.heartbeat)
 
 	addTool(srv, &mcp.Tool{
-		Name:        "update_progress",
-		Description: "進捗率(0〜100)とメモを報告します。Gitea Issue にも非同期で反映されます。",
+		Name: "update_progress",
+		Description: "Report progress percentage (0-100) and an optional note. " +
+			"Progress is mirrored to the Gitea issue asynchronously.",
 	}, h.updateProgress)
 
 	addTool(srv, &mcp.Tool{
 		Name:        "block_task",
-		Description: "作業継続不能を報告します(→blocked)。理由を必ず指定してください。",
+		Description: "Report that work cannot continue (-> blocked). A reason is required.",
 	}, h.blockTask)
 
 	addTool(srv, &mcp.Tool{
-		Name:        "fail_task",
-		Description: "作業失敗を報告します(→failed)。retry=true を指定すると再実行待ち(queued)に戻ります。",
+		Name: "fail_task",
+		Description: "Report that work failed (-> failed). Set retry=true to return the task " +
+			"to the queue for another attempt.",
 	}, h.failTask)
 
-	// ---- 情報交換 ----
+	// ---- Information exchange ----
 	addTool(srv, &mcp.Tool{
-		Name:        "add_comment",
-		Description: "タスクにコメントを追加します。Gitea Issue にも非同期で反映されます。",
+		Name: "add_comment",
+		Description: "Add a comment to a task. Comments are mirrored to the Gitea issue " +
+			"asynchronously.",
 	}, h.addComment)
 
 	addTool(srv, &mcp.Tool{
 		Name:        "list_comments",
-		Description: "タスクのコメント一覧を取得します(kind で絞り込み可能)。",
+		Description: "List comments on a task, optionally filtered by kind.",
 	}, h.listComments)
 
 	addTool(srv, &mcp.Tool{
 		Name: "request_information",
-		Description: "不足情報を要求します(worker)。タスクは waiting-information になります。" +
-			"needed_information には「知りたい事実」を書き、reason に理由、" +
-			"questions に具体的な質問、related_work_item_id に関連IDを指定します。" +
-			"コマンド実行や API 呼び出しの要求は受理されません。",
+		Description: "Request missing information (worker). The task moves to " +
+			"waiting-information. Describe the facts you need in needed_information, " +
+			"give a reason, list concrete questions, and set related_work_item_id if " +
+			"relevant. Requests to run commands or call APIs are not accepted.",
 	}, h.requestInformation)
 
 	addTool(srv, &mcp.Tool{
-		Name:        "list_information_requests",
-		Description: "情報要求の一覧を取得します(既定は未回答のみ)。requester はここで回答対象を確認します。",
+		Name: "list_information_requests",
+		Description: "List information requests (unanswered only by default). Requesters use " +
+			"this to find what they need to answer.",
 	}, h.listInfoRequests)
 
 	addTool(srv, &mcp.Tool{
-		Name:        "provide_information",
-		Description: "情報要求に回答します(requester/admin)。回答後、タスクは再び作業可能になります。",
+		Name: "provide_information",
+		Description: "Answer an information request (requester/admin). After answering, the " +
+			"task becomes workable again.",
 	}, h.provideInformation)
 
-	// ---- 成果物 ----
+	// ---- Artifacts ----
 	addTool(srv, &mcp.Tool{
 		Name: "upload_artifact",
-		Description: "小容量の成果物を Base64 で登録します(上限は設定 max_upload_bytes)。" +
-			"category は input/output/logs/attachments/screenshots/recordings。SHA-256 を自動計算します。" +
-			"大容量ファイルは共通ストレージに置いて register_artifact を使ってください。",
+		Description: "Register a small artifact as Base64 (limited by max_upload_bytes). " +
+			"category is one of input/output/logs/attachments/screenshots/recordings. " +
+			"The SHA-256 digest is computed automatically. For large files, place them in " +
+			"shared storage and use register_artifact instead.",
 	}, h.uploadArtifact)
 
 	addTool(srv, &mcp.Tool{
 		Name: "register_artifact",
-		Description: "共通ストレージ上に既にあるファイルを成果物として登録します。" +
-			"relative_path は共通ストレージのルート配下に限られます。sha256 を指定すると検証します。",
+		Description: "Register a file already present in shared storage as an artifact. " +
+			"relative_path must stay inside the shared storage root. If sha256 is given, " +
+			"it is verified.",
 	}, h.registerArtifact)
 
 	addTool(srv, &mcp.Tool{
 		Name:        "list_artifacts",
-		Description: "成果物一覧を取得します(task_id 必須、category/run で絞り込み)。",
+		Description: "List artifacts (task_id is required; filter by category or run).",
 	}, h.listArtifacts)
 
 	addTool(srv, &mcp.Tool{
 		Name: "get_artifact",
-		Description: "成果物のメタデータと取得方法を返します(サイズ・MIME・SHA-256・相対パス)。" +
-			"MCP レスポンスに大容量バイナリは含めません。",
+		Description: "Get artifact metadata and how to retrieve it (size, MIME type, SHA-256, " +
+			"relative path). Large binaries are never embedded in MCP responses.",
 	}, h.getArtifact)
 
-	// ---- 結果 ----
+	// ---- Results ----
 	addTool(srv, &mcp.Tool{
 		Name: "submit_result",
-		Description: "作業結果を提出します(worker)。タスクは result-ready になります。" +
-			"bug-reproduction では repro_status(reproduced/not-reproduced/inconclusive/not-tested)が必須です。" +
-			"実施していないテストは tests_performed[].executed=false で記録してください。" +
-			"Markdown を省略すると自動生成されます。",
+		Description: "Submit the work result (worker). The task moves to result-ready. " +
+			"For bug-reproduction, repro_status (reproduced/not-reproduced/inconclusive/" +
+			"not-tested) is required. Record tests you did not run with " +
+			"tests_performed[].executed=false. If markdown is omitted it is generated " +
+			"automatically.",
 	}, h.submitResult)
 
 	addTool(srv, &mcp.Tool{
 		Name:        "get_result",
-		Description: "作業結果を取得します。run を省略すると最新の結果を返します。",
+		Description: "Get a work result. Without run, returns the latest result.",
 	}, h.getResult)
 
 	addTool(srv, &mcp.Tool{
-		Name:        "list_results",
-		Description: "作業結果の一覧を取得します(project/repro_status/review_status で絞り込み)。",
+		Name: "list_results",
+		Description: "List results, optionally filtered by project, repro_status, or " +
+			"review_status.",
 	}, h.listResults)
 
 	addTool(srv, &mcp.Tool{
 		Name: "review_result",
-		Description: "結果を確認します(requester/admin)。decision=approved で reviewing、" +
-			"revision-requested で作業中に戻します(revision は comment 必須)。",
+		Description: "Review a result (requester/admin). decision=approved moves the task to " +
+			"reviewing; revision-requested returns it to running (comment is required).",
 	}, h.reviewResult)
 
 	addTool(srv, &mcp.Tool{
-		Name:        "request_revision",
-		Description: "修正・追加調査を依頼します(requester/admin)。タスクは running に戻ります。",
+		Name: "request_revision",
+		Description: "Request corrections or further investigation (requester/admin). " +
+			"The task returns to running.",
 	}, h.requestRevision)
 
 	addTool(srv, &mcp.Tool{
 		Name: "acknowledge_result",
-		Description: "元システム(Azure DevOps 等)への反映が完了したことを通知します(requester/admin)。" +
-			"承認済みの結果のみ対象で、タスクは published になります。",
+		Description: "Report that the result has been published to the source system " +
+			"(requester/admin). Only approved results are eligible; the task moves to " +
+			"published.",
 	}, h.acknowledgeResult)
 
 	addTool(srv, &mcp.Tool{
 		Name: "complete_task",
-		Description: "タスクを完了します(requester/admin)。Gitea Issue はクローズされます。" +
-			"元システムへの反映が不要な作業は reviewing から直接完了できます。",
+		Description: "Complete a task (requester/admin). The Gitea issue is closed. " +
+			"Work that needs no publication to the source system can be completed " +
+			"directly from reviewing.",
 	}, h.completeTask)
 }

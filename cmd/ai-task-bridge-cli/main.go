@@ -1,5 +1,5 @@
-// Command ai-task-bridge-cli は AI Task Bridge の管理用 CLI です。
-// MCP を使わずに設定検証・DB 操作・Gitea 同期確認などを行えます。
+// Command ai-task-bridge-cli is the AI Task Bridge administration CLI.
+// It validates configuration, manages the database, and inspects Gitea sync without MCP.
 package main
 
 import (
@@ -29,40 +29,43 @@ func main() {
 	}
 }
 
-const usage = `ai-task-bridge-cli - AI Task Bridge 管理ツール
+const usage = `ai-task-bridge-cli - AI Task Bridge administration tool
 
-使い方:
-  ai-task-bridge-cli [--config PATH] <コマンド> [引数]
+Usage:
+  ai-task-bridge-cli [--config PATH] <command> [arguments]
 
-コマンド:
-  config validate                     設定ファイルを検証する
-  db migrate                          マイグレーションを適用する
-  status                              サーバ状態・DB 統計を表示する
-  task list [--status S] [--limit N]  タスク一覧
-  task show <task_id>                 タスク詳細
+Commands:
+  config validate                     Validate the configuration file
+  db migrate                          Apply database migrations
+  status                              Show server state and DB statistics
+  task list [--status S] [--limit N]  List tasks
+  task show <task_id>                 Show task details
   task create --project P --type T --title TITLE [--description D] [--priority P]
-                                      タスクを登録する(admin 権限相当)
-  task cancel <task_id> [--reason R]  タスクをキャンセル
-  task retry <task_id> [--reason R]   タスクを再実行待ちに戻す
-  task complete <task_id>             タスクを完了する
-  artifact list <task_id>             成果物一覧
-  gitea ping                          Gitea 接続確認
-  gitea status                        Gitea 同期状態
-  gitea resync [--task TASK_ID]       Gitea 再同期(失敗分を pending に戻す)
+                                      Create a task (admin equivalent)
+  task cancel <task_id> [--reason R]  Cancel a task
+  task retry <task_id> [--reason R]   Return a task to the queue
+  task complete <task_id>             Complete a task
+  artifact list <task_id>             List artifacts of a task
+  gitea ping                          Check connectivity to Gitea
+  gitea status                        Show Gitea sync status
+  gitea resync [--task TASK_ID]       Re-queue failed Gitea syncs
   agent add --id ID --name N --role R [--projects a,b] [--types t1,t2] [--token T]
-                                      エージェントを登録(トークン未指定なら生成)
-  agent list                          エージェント一覧
-  agent disable <agent_id>            エージェントを無効化
-  backup [--out PATH]                 データベースをバックアップ
-  cleanup [--dry-run|--apply]         保持期間に基づく成果物の削除
-                                      --dry-run は対象の表示のみ(既定)
-                                      --apply   実際に削除する
+                                      Register an agent (token is generated if omitted)
+  agent list                          List agents
+  agent disable <agent_id>            Disable an agent
+  backup [--out PATH]                 Back up the database
+  cleanup [--dry-run|--apply]         Delete artifacts past the retention period
+                                      --dry-run  only show targets (default)
+                                      --apply    actually delete
+
+Environment:
+  AI_TASK_BRIDGE_CONFIG   Default path for --config (default: /etc/ai-task-bridge/config.yaml)
 `
 
 func run(args []string) error {
-	// グローバルオプション(--config)を先に取り出す。
+	// Extract the global --config option first.
 	fs := flag.NewFlagSet("ai-task-bridge-cli", flag.ContinueOnError)
-	cfgPath := fs.String("config", envOr("AI_TASK_BRIDGE_CONFIG", "/etc/ai-task-bridge/config.yaml"), "設定ファイル")
+	cfgPath := fs.String("config", envOr("AI_TASK_BRIDGE_CONFIG", "/etc/ai-task-bridge/config.yaml"), "path to the configuration file")
 	if len(args) == 0 {
 		fmt.Print(usage)
 		return nil
@@ -71,7 +74,7 @@ func run(args []string) error {
 		fmt.Print(usage)
 		return nil
 	}
-	// 先頭がオプションなら --config だけ解析する。
+	// If the first argument is an option, parse only --config.
 	if strings.HasPrefix(args[0], "-") {
 		if err := fs.Parse(args); err != nil {
 			return err
@@ -82,7 +85,7 @@ func run(args []string) error {
 			return nil
 		}
 	}
-	// コマンド引数中の --config も許容する。
+	// Also accept --config among the command arguments.
 	var rest []string
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--config" && i+1 < len(args) {
@@ -115,7 +118,7 @@ func run(args []string) error {
 	case "cleanup":
 		return cmdCleanup(*cfgPath, args[1:])
 	default:
-		return fmt.Errorf("不明なコマンド: %s\n\n%s", cmd, usage)
+		return fmt.Errorf("unknown command: %s\n\n%s", cmd, usage)
 	}
 }
 
@@ -128,13 +131,13 @@ func envOr(k, def string) string {
 
 func cmdConfig(path string, args []string) error {
 	if len(args) == 0 || args[0] != "validate" {
-		return fmt.Errorf("使い方: config validate [--config PATH]")
+		return fmt.Errorf("usage: config validate [--config PATH]")
 	}
 	cfg, err := config.Load(path)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("設定ファイルは有効です: %s\n", path)
+	fmt.Printf("Configuration is valid: %s\n", path)
 	fmt.Printf("  listen:      %s (MCP: %s)\n", cfg.Server.Listen, cfg.Server.MCPPath)
 	fmt.Printf("  database:    %s\n", cfg.Database.Path)
 	fmt.Printf("  storage:     %s\n", cfg.Storage.Root)
@@ -154,7 +157,7 @@ func openDB(path string) (*database.DB, error) {
 
 func cmdDB(path string, args []string) error {
 	if len(args) == 0 || args[0] != "migrate" {
-		return fmt.Errorf("使い方: db migrate")
+		return fmt.Errorf("usage: db migrate")
 	}
 	db, err := openDB(path)
 	if err != nil {
@@ -165,7 +168,7 @@ func cmdDB(path string, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("マイグレーション完了: schema_version=%d\n", ver)
+	fmt.Printf("Migrations applied: schema_version=%d\n", ver)
 	return nil
 }
 
@@ -190,20 +193,20 @@ func cmdStatus(path string) error {
 
 func cmdTask(path string, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("使い方: task list|show|create|cancel|retry|complete")
+		return fmt.Errorf("usage: task list|show|create|cancel|retry|complete")
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("task "+sub, flag.ContinueOnError)
-	status := fs.String("status", "", "状態で絞り込み")
-	limit := fs.Int("limit", 20, "件数")
-	project := fs.String("project", "", "プロジェクト")
-	typ := fs.String("type", "", "作業種別")
-	title := fs.String("title", "", "タイトル")
-	desc := fs.String("description", "", "依頼内容")
-	prio := fs.String("priority", "normal", "優先度")
-	reason := fs.String("reason", "", "理由")
-	// サブコマンド名の後の位置引数も解析する
-	// flag.Parse は最初の非フラグで停止するため、フラグを先頭へ並べ替えて解析する。
+	status := fs.String("status", "", "filter by status")
+	limit := fs.Int("limit", 20, "maximum number of tasks")
+	project := fs.String("project", "", "project key")
+	typ := fs.String("type", "", "task type")
+	title := fs.String("title", "", "task title")
+	desc := fs.String("description", "", "task description")
+	prio := fs.String("priority", "normal", "priority: low/normal/high/urgent")
+	reason := fs.String("reason", "", "reason")
+	// Also parse positional arguments after the subcommand
+	// flag.Parse stops at the first non-flag, so reorder flags to the front first.
 	if err := fs.Parse(reorderFlags(args[1:])); err != nil {
 		return err
 	}
@@ -235,7 +238,7 @@ func cmdTask(path string, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("合計 %d 件(表示 %d 件)\n", total, len(tasks))
+		fmt.Printf("total %d, showing %d\n", total, len(tasks))
 		for _, t := range tasks {
 			fmt.Printf("%-12s %-20s %-18s %-8s %s\n", t.TaskID, t.Status, t.TaskType,
 				string(t.Priority), truncate(t.Title, 50))
@@ -243,7 +246,7 @@ func cmdTask(path string, args []string) error {
 		return nil
 	case "show":
 		if len(positional) < 1 {
-			return fmt.Errorf("task_id を指定してください")
+			return fmt.Errorf("task_id is required")
 		}
 		d, err := a.Store.GetTaskDetail(ctx, positional[0])
 		if err != nil {
@@ -253,7 +256,7 @@ func cmdTask(path string, args []string) error {
 		return nil
 	case "create":
 		if *project == "" || *typ == "" || *title == "" {
-			return fmt.Errorf("--project --type --title は必須です")
+			return fmt.Errorf("--project, --type and --title are required")
 		}
 		t, created, err := a.Store.CreateTask(ctx, task.CreateTaskParams{
 			Project: *project, TaskType: *typ, Title: *title, Description: *desc,
@@ -262,45 +265,45 @@ func cmdTask(path string, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("作成しました: %s (新規=%v, 状態=%s)\n", t.TaskID, created, t.Status)
+		fmt.Printf("created: %s (new=%v, status=%s)\n", t.TaskID, created, t.Status)
 		return nil
 	case "cancel":
 		if len(positional) < 1 {
-			return fmt.Errorf("task_id を指定してください")
+			return fmt.Errorf("task_id is required")
 		}
 		t, err := a.Store.CancelTask(ctx, positional[0], actor, *reason)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("キャンセルしました: %s (状態=%s)\n", t.TaskID, t.Status)
+		fmt.Printf("cancelled: %s (status=%s)\n", t.TaskID, t.Status)
 		return nil
 	case "retry":
 		if len(positional) < 1 {
-			return fmt.Errorf("task_id を指定してください")
+			return fmt.Errorf("task_id is required")
 		}
 		t, err := a.Store.RetryTask(ctx, positional[0], actor, *reason)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("再実行待ちにしました: %s (状態=%s)\n", t.TaskID, t.Status)
+		fmt.Printf("queued for retry: %s (status=%s)\n", t.TaskID, t.Status)
 		return nil
 	case "complete":
 		if len(positional) < 1 {
-			return fmt.Errorf("task_id を指定してください")
+			return fmt.Errorf("task_id is required")
 		}
 		t, err := a.Store.CompleteTask(ctx, positional[0], *reason, actor)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("完了しました: %s (状態=%s)\n", t.TaskID, t.Status)
+		fmt.Printf("completed: %s (status=%s)\n", t.TaskID, t.Status)
 		return nil
 	default:
-		return fmt.Errorf("不明なサブコマンド: task %s", sub)
+		return fmt.Errorf("unknown subcommand: task %s", sub)
 	}
 }
 
-// reorderFlags は「-flag value」と「位置引数」を分離し、フラグを先に並べます。
-// bool フラグ(-retry など)も扱えるよう、値が必要なフラグは次の引数を消費します。
+// reorderFlags separates "-flag value" pairs from positional arguments.
+// Values are consumed for flags that need one; boolean flags are left alone.
 func reorderFlags(args []string) []string {
 	boolFlags := map[string]bool{
 		"-h": true, "--help": true, "-retry": true, "--retry": true,
@@ -310,14 +313,14 @@ func reorderFlags(args []string) []string {
 		a := args[i]
 		if strings.HasPrefix(a, "-") && a != "-" {
 			flags = append(flags, a)
-			// "--flag=value" 形式なら値は含まれている
+			// "--flag=value" already carries its value
 			if strings.Contains(a, "=") {
 				continue
 			}
 			if boolFlags[a] {
 				continue
 			}
-			// 次の引数を値として取り込む(存在し、かつフラグでない場合)
+			// take the next argument as the value if it exists and is not a flag
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 				flags = append(flags, args[i+1])
 				i++
@@ -338,7 +341,7 @@ func nonEmpty(s string) []string {
 
 func cmdArtifact(path string, args []string) error {
 	if len(args) < 2 || args[0] != "list" {
-		return fmt.Errorf("使い方: artifact list <task_id>")
+		return fmt.Errorf("usage: artifact list <task_id>")
 	}
 	cfg, err := config.Load(path)
 	if err != nil {
@@ -354,7 +357,7 @@ func cmdArtifact(path string, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("成果物 %d 件\n", total)
+	fmt.Printf("artifacts: %d\n", total)
 	for _, it := range items {
 		sum := it.SHA256
 		if len(sum) > 12 {
@@ -367,14 +370,14 @@ func cmdArtifact(path string, args []string) error {
 
 func cmdGitea(path string, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("使い方: gitea ping|status|resync")
+		return fmt.Errorf("usage: gitea ping|status|resync")
 	}
 	cfg, err := config.Load(path)
 	if err != nil {
 		return err
 	}
 	if !cfg.Gitea.Enabled {
-		return fmt.Errorf("Gitea 連携が無効です(gitea.enabled=false)")
+		return fmt.Errorf("Gitea integration is disabled (gitea.enabled=false)")
 	}
 	logger := app.NewLogger("error", "text", os.Stdout)
 	a, err := app.Build(context.Background(), cfg, logger)
@@ -386,9 +389,9 @@ func cmdGitea(path string, args []string) error {
 	switch args[0] {
 	case "ping":
 		if err := a.GiteaClient.Ping(ctx); err != nil {
-			return fmt.Errorf("Gitea に接続できません: %w", err)
+			return fmt.Errorf("cannot connect to Gitea: %w", err)
 		}
-		fmt.Printf("Gitea 接続 OK: %s\n", cfg.Gitea.URL)
+		fmt.Printf("Gitea connection OK: %s\n", cfg.Gitea.URL)
 		return nil
 	case "status":
 		pending, failed, err := a.Syncer.PendingCount(ctx)
@@ -403,7 +406,7 @@ func cmdGitea(path string, args []string) error {
 		return nil
 	case "resync":
 		fs := flag.NewFlagSet("gitea resync", flag.ContinueOnError)
-		taskID := fs.String("task", "", "タスクID(省略時は全失敗分)")
+		taskID := fs.String("task", "", "task ID (default: all failed items)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -411,16 +414,16 @@ func cmdGitea(path string, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%d 件を再同期対象にしました(次回同期で処理されます)\n", n)
+		fmt.Printf("re-queued %d item(s) for sync (processed on the next run)\n", n)
 		return nil
 	default:
-		return fmt.Errorf("不明なサブコマンド: gitea %s", args[0])
+		return fmt.Errorf("unknown subcommand: gitea %s", args[0])
 	}
 }
 
 func cmdAgent(path string, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("使い方: agent add|list|disable")
+		return fmt.Errorf("usage: agent add|list|disable")
 	}
 	cfg, err := config.Load(path)
 	if err != nil {
@@ -446,26 +449,26 @@ func cmdAgent(path string, args []string) error {
 		return nil
 	case "disable":
 		if len(args) < 2 {
-			return fmt.Errorf("agent_id を指定してください")
+			return fmt.Errorf("agent_id is required")
 		}
 		if err := a.Auth.DisableAgent(ctx, args[1]); err != nil {
 			return err
 		}
-		fmt.Printf("無効化しました: %s\n", args[1])
+		fmt.Printf("disabled: %s\n", args[1])
 		return nil
 	case "add":
 		fs := flag.NewFlagSet("agent add", flag.ContinueOnError)
 		id := fs.String("id", "", "agent_id")
-		name := fs.String("name", "", "表示名")
+		name := fs.String("name", "", "display name")
 		role := fs.String("role", "worker", "requester/worker/observer/admin")
-		projects := fs.String("projects", "", "対象プロジェクト(カンマ区切り)")
-		types := fs.String("types", "", "対象作業種別(カンマ区切り)")
-		token := fs.String("token", "", "トークン(未指定なら自動生成)")
+		projects := fs.String("projects", "", "supported projects, comma separated")
+		types := fs.String("types", "", "supported task types, comma separated")
+		token := fs.String("token", "", "token (generated if omitted)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		if *id == "" {
-			return fmt.Errorf("--id は必須です")
+			return fmt.Errorf("--id is required")
 		}
 		if *name == "" {
 			*name = *id
@@ -485,14 +488,14 @@ func cmdAgent(path string, args []string) error {
 		if err := a.Auth.UpsertAgent(ctx, rec); err != nil {
 			return err
 		}
-		fmt.Printf("登録しました: %s (role=%s)\n", *id, *role)
+		fmt.Printf("registered: %s (role=%s)\n", *id, *role)
 		if generated {
-			fmt.Printf("トークン(この表示は一度限りです。安全な場所に保存してください):\n  %s\n", tok)
-			fmt.Println("systemd では LoadCredentialEncrypted で保管してください。")
+			fmt.Printf("token (shown only once; store it securely):\n  %s\n", tok)
+			fmt.Println("With systemd, keep it as a LoadCredentialEncrypted credential.")
 		}
 		return nil
 	default:
-		return fmt.Errorf("不明なサブコマンド: agent %s", args[0])
+		return fmt.Errorf("unknown subcommand: agent %s", args[0])
 	}
 }
 
@@ -520,7 +523,7 @@ func generateToken() string {
 
 func cmdBackup(path string, args []string) error {
 	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
-	out := fs.String("out", "", "出力先ファイル")
+	out := fs.String("out", "", "output file")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -545,26 +548,26 @@ func cmdBackup(path string, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("バックアップを作成しました: %s (%d bytes)\n", dest, info.Size())
-	fmt.Printf("復元手順: サービス停止 → %s を %s に置換 → サービス起動\n",
+	fmt.Printf("backup created: %s (%d bytes)\n", dest, info.Size())
+	fmt.Printf("To restore: stop the service, replace %s with %s, then start the service\n",
 		dest, cfg.Database.Path)
 	return nil
 }
 
-// cmdCleanup は保持期間に基づくクリーンアップを行います。
+// cmdCleanup performs retention-based cleanup.
 //
-// 対象は「完了 + 元システムへ反映済み + 未レビュー結果なし + 期限超過」のタスクのみです。
+// Only completed, acknowledged tasks with no unreviewed results, past the cutoff, are targeted.
 func cmdCleanup(path string, args []string) error {
 	fs := flag.NewFlagSet("cleanup", flag.ContinueOnError)
-	dryRun := fs.Bool("dry-run", false, "対象を表示するだけ(削除しない)")
-	apply := fs.Bool("apply", false, "実際に削除する")
-	days := fs.Int("days", -1, "この日数より古い完了タスクを対象にする(既定: 設定値)")
-	auditDays := fs.Int("audit-days", -1, "監査ログの保持日数(既定: 設定値)")
+	dryRun := fs.Bool("dry-run", false, "only show targets (do not delete)")
+	apply := fs.Bool("apply", false, "actually delete")
+	days := fs.Int("days", -1, "clean up completed tasks older than this many days (default: config value)")
+	auditDays := fs.Int("audit-days", -1, "audit log retention in days (default: config value)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *apply && *dryRun {
-		return fmt.Errorf("--dry-run と --apply は同時に指定できません")
+		return fmt.Errorf("--dry-run and --apply cannot be used together")
 	}
 
 	cfg, err := config.Load(path)
@@ -592,30 +595,30 @@ func cmdCleanup(path string, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("=== クリーンアップ対象(--dry-run。何も削除していません)===\n")
-		fmt.Printf("対象条件: 完了 + 元システム反映済み + 未レビュー結果なし + %d 日超過\n", *days)
-		fmt.Printf("基準日時: %s\n\n", plan.Cutoff)
-		fmt.Printf("対象タスク:     %d 件\n", plan.TaskCount)
-		fmt.Printf("削除する成果物: %d 件 (%.1f MiB)\n", plan.ArtifactCount, float64(plan.ArtifactBytes)/(1<<20))
+		fmt.Printf("=== Cleanup targets (--dry-run; nothing was deleted) ===\n")
+		fmt.Printf("Criteria: completed + acknowledged to the source system + no unreviewed results + older than %d days\n", *days)
+		fmt.Printf("Cutoff: %s\n\n", plan.Cutoff)
+		fmt.Printf("Tasks to clean:            %d\n", plan.TaskCount)
+		fmt.Printf("Artifacts to delete:       %d (%.1f MiB)\n", plan.ArtifactCount, float64(plan.ArtifactBytes)/(1<<20))
 		if *auditDays > 0 {
-			fmt.Printf("削除する監査ログ: %d 件(基準 %s より前)\n", plan.AuditLogs, plan.AuditCutoff)
+			fmt.Printf("Audit logs to delete:      %d (older than %s)\n", plan.AuditLogs, plan.AuditCutoff)
 		}
 		if plan.SkippedPending > 0 {
-			fmt.Printf("対象外(未レビューの結果あり): %d 件\n", plan.SkippedPending)
+			fmt.Printf("Skipped (unreviewed results): %d\n", plan.SkippedPending)
 		}
 		if plan.TaskCount > 0 {
-			fmt.Printf("\n先頭の対象タスク:\n")
+			fmt.Printf("\nFirst targets:\n")
 			for i, t := range plan.Tasks {
 				if i >= 10 {
-					fmt.Printf("  ... 他 %d 件\n", plan.TaskCount-10)
+					fmt.Printf("  ... and %d more\n", plan.TaskCount-10)
 					break
 				}
-				fmt.Printf("  %-12s %-20s 成果物 %d 件, 完了 %s\n",
+				fmt.Printf("  %-12s %-20s artifacts=%d updated=%s\n",
 					t.TaskID, t.Project, t.ArtifactCount, t.UpdatedAt)
 			}
 		}
-		fmt.Printf("\n実行する場合: ai-task-bridge-cli cleanup --apply\n")
-		fmt.Printf("(タスク・結果・コメントは残ります。削除するのは成果物の実ファイルとメタデータです)\n")
+		fmt.Printf("\nTo apply: ai-task-bridge-cli cleanup --apply\n")
+		fmt.Printf("(Tasks, results and comments are kept; only artifact files and metadata are deleted.)\n")
 		return nil
 	}
 
@@ -623,13 +626,13 @@ func cmdCleanup(path string, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("クリーンアップを実行しました\n")
-	fmt.Printf("  対象タスク:       %d 件\n", plan.TaskCount)
-	fmt.Printf("  削除した成果物:   %d 件\n", res.DeletedArtifacts)
-	fmt.Printf("  解放した容量:     %.1f MiB\n", float64(res.FreedBytes)/(1<<20))
-	fmt.Printf("  削除した監査ログ: %d 件\n", res.DeletedAuditLogs)
+	fmt.Printf("Cleanup applied\n")
+	fmt.Printf("  tasks:            %d\n", plan.TaskCount)
+	fmt.Printf("  deleted artifacts: %d\n", res.DeletedArtifacts)
+	fmt.Printf("  freed space:       %.1f MiB\n", float64(res.FreedBytes)/(1<<20))
+	fmt.Printf("  deleted audit logs: %d\n", res.DeletedAuditLogs)
 	if res.FailedArtifacts > 0 {
-		fmt.Printf("  失敗:             %d 件(手動で確認してください)\n", res.FailedArtifacts)
+		fmt.Printf("  failed:            %d (please check manually)\n", res.FailedArtifacts)
 	}
 	return nil
 }

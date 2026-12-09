@@ -2,8 +2,8 @@ package task
 
 import "database/sql"
 
-// StorageRootForTest はテストから保存領域のパスを取得します。
+// StorageRootForTest exposes the storage root to tests.
 func (s *Store) StorageRootForTest() string { return s.opt.StorageRoot }
 
-// DBForCleanupTest はテストから直接 SQL を実行します。
+// DBForCleanupTest exposes the database handle to tests.
 func (s *Store) DBForCleanupTest() *sql.DB { return s.db }

@@ -14,15 +14,15 @@ import (
 	"time"
 )
 
-// Client は Gitea REST API (/api/v1) のクライアントです。
-// トークンは Log や エラーメッセージに含めません。
+// Client is a client for the Gitea REST API (/api/v1).
+// The token is never included in logs or error messages.
 type Client struct {
 	baseURL string
 	token   string
 	http    *http.Client
 }
 
-// NewClient は Gitea クライアントを生成します。baseURL は例: http://gitea.example.internal:3000
+// NewClient creates a Gitea client. baseURL example: http://gitea.example.internal:3000
 func NewClient(baseURL, token string, timeout time.Duration) *Client {
 	if timeout <= 0 {
 		timeout = 15 * time.Second
@@ -64,7 +64,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, body
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("gitea: 通信に失敗しました: %w", err)
+		return fmt.Errorf("gitea: request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
@@ -77,7 +77,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, body
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return fmt.Errorf("gitea: レスポンスを解析できません: %w", err)
+			return fmt.Errorf("gitea: cannot parse the response: %w", err)
 		}
 	}
 	return nil
@@ -90,7 +90,7 @@ func truncate(s string, n int) string {
 	return s[:n] + "..."
 }
 
-// APIError は Gitea API のエラーです。
+// APIError is an error from the Gitea API.
 type APIError struct {
 	StatusCode int
 	Method     string
@@ -99,23 +99,23 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("gitea: %s %s が %d を返しました: %s", e.Method, e.Path, e.StatusCode, e.Body)
+	return fmt.Sprintf("gitea: %s %s returned %d: %s", e.Method, e.Path, e.StatusCode, e.Body)
 }
 
-// IsNotFound は 404 かを返します。
+// IsNotFound reports whether the error is a 404.
 func IsNotFound(err error) bool {
 	var ae *APIError
 	return errors.As(err, &ae) && ae.StatusCode == http.StatusNotFound
 }
 
-// IsRetryable は再試行すべきエラーかを返します。
+// IsRetryable reports whether the error should be retried.
 func IsRetryable(err error) bool {
 	var ae *APIError
 	if errors.As(err, &ae) {
 		return ae.StatusCode >= 500 || ae.StatusCode == http.StatusTooManyRequests ||
 			ae.StatusCode == http.StatusBadRequest || ae.StatusCode == http.StatusConflict
 	}
-	// 通信エラーは再試行可能
+	// transport errors are retryable
 	return true
 }
 
@@ -133,19 +133,19 @@ type apiLabel struct {
 	Color string `json:"color"`
 }
 
-// IsAuthenticated は認証付き API 呼び出しが可能かを返します。
+// Ping verifies that authenticated API calls work.
 func (c *Client) Ping(ctx context.Context) error {
 	var user map[string]any
 	if err := c.do(ctx, http.MethodGet, "/user", nil, nil, &user); err != nil {
 		return err
 	}
 	if _, ok := user["login"]; !ok {
-		return fmt.Errorf("gitea: /user の応答に login がありません")
+		return fmt.Errorf("gitea: /user response has no login")
 	}
 	return nil
 }
 
-// FindIssueByMarker は Issue 本文中の内部タスクIDマーカーで既存 Issue を検索します。
+// FindIssueByMarker finds an existing issue by its internal task ID marker.
 func (c *Client) FindIssueByMarker(ctx context.Context, owner, repo, marker string) (*Ticket, error) {
 	q := url.Values{}
 	q.Set("state", "all")
@@ -161,7 +161,7 @@ func (c *Client) FindIssueByMarker(ctx context.Context, owner, repo, marker stri
 		if err := c.do(ctx, http.MethodGet, "/repos/"+owner+"/"+repo+"/issues/"+strconv.Itoa(is.Number), nil, nil, &detail); err != nil {
 			continue
 		}
-		// 本文まで確認して誤検出を避ける
+		// also check the body to avoid false positives
 		if issueBodyContains(ctx, c, owner, repo, is.Number, marker) {
 			return &Ticket{Number: is.Number, URL: is.HTMLURL}, nil
 		}
@@ -179,7 +179,7 @@ func issueBodyContains(ctx context.Context, c *Client, owner, repo string, numbe
 	return strings.Contains(detail.Body, marker)
 }
 
-// CreateIssue は Issue を作成します。marker が本文に含まれていれば既存を返します。
+// CreateIssue creates an issue, returning the existing one if the marker is present.
 func (c *Client) CreateIssue(ctx context.Context, req CreateIssueRequest) (*Ticket, error) {
 	if existing, err := c.FindIssueByMarker(ctx, req.Owner, req.Repo, req.DedupKey); err != nil {
 		return nil, err
@@ -200,7 +200,7 @@ func (c *Client) CreateIssue(ctx context.Context, req CreateIssueRequest) (*Tick
 	return &Ticket{Number: issue.Number, URL: issue.HTMLURL}, nil
 }
 
-// AddComment はコメントを追加します。既存コメントに dedupKey が含まれていれば追加しません。
+// AddComment adds a comment unless one already contains dedupKey.
 func (c *Client) AddComment(ctx context.Context, owner, repo string, number int, bodyText, dedupKey string) error {
 	if dedupKey != "" {
 		var comments []struct {
@@ -211,7 +211,7 @@ func (c *Client) AddComment(ctx context.Context, owner, repo string, number int,
 			url.Values{"limit": []string{"100"}}, nil, &comments); err == nil {
 			for _, cm := range comments {
 				if strings.Contains(cm.Body, dedupKey) {
-					return nil // 既に反映済み
+					return nil // already applied
 				}
 			}
 		}
@@ -223,12 +223,12 @@ func (c *Client) AddComment(ctx context.Context, owner, repo string, number int,
 		nil, map[string]string{"body": bodyText}, nil)
 }
 
-// ensureLabel はラベルが無ければ作成します。既存ラベルは変更しません。
+// ensureLabel creates the label if missing; existing labels are untouched.
 func (c *Client) ensureLabel(ctx context.Context, owner, repo, name string) error {
 	var label apiLabel
 	err := c.do(ctx, http.MethodGet, "/repos/"+owner+"/"+repo+"/labels/"+url.PathEscape(name), nil, nil, &label)
 	if err == nil {
-		return nil // 既存
+		return nil // already exists
 	}
 	if !IsNotFound(err) {
 		return err
@@ -237,7 +237,7 @@ func (c *Client) ensureLabel(ctx context.Context, owner, repo, name string) erro
 		map[string]string{"name": name, "color": "ededed"}, nil)
 }
 
-// SetLabels は Issue のラベルを指定集合にします(既存 Issue を削除はしません)。
+// SetLabels replaces the issue labels with the given set (never deletes the issue).
 func (c *Client) SetLabels(ctx context.Context, owner, repo string, number int, labels []string) error {
 	for _, l := range labels {
 		if err := c.ensureLabel(ctx, owner, repo, l); err != nil {
@@ -248,19 +248,19 @@ func (c *Client) SetLabels(ctx context.Context, owner, repo string, number int, 
 		nil, map[string]any{"labels": labels}, nil)
 }
 
-// CloseIssue は Issue をクローズします。既に閉じていれば何もしません。
+// CloseIssue closes the issue; it is a no-op if already closed.
 func (c *Client) CloseIssue(ctx context.Context, owner, repo string, number int) error {
 	return c.do(ctx, http.MethodPatch, "/repos/"+owner+"/"+repo+"/issues/"+strconv.Itoa(number),
 		nil, map[string]string{"state": "closed"}, nil)
 }
 
-// UpdateIssueBody は Issue 本文を更新します(状態ラベル更新用)。
+// UpdateIssueBody updates the issue body.
 func (c *Client) UpdateIssueBody(ctx context.Context, owner, repo string, number int, bodyText string) error {
 	return c.do(ctx, http.MethodPatch, "/repos/"+owner+"/"+repo+"/issues/"+strconv.Itoa(number),
 		nil, map[string]string{"body": bodyText}, nil)
 }
 
-// GetIssueState は Issue の状態を返します。
+// GetIssueState returns the issue state.
 func (c *Client) GetIssueState(ctx context.Context, owner, repo string, number int) (string, error) {
 	var issue apiIssue
 	if err := c.do(ctx, http.MethodGet, "/repos/"+owner+"/"+repo+"/issues/"+strconv.Itoa(number), nil, nil, &issue); err != nil {

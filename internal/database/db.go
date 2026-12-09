@@ -1,4 +1,4 @@
-// Package database は SQLite 接続とマイグレーションを管理します。
+// Package database manages the SQLite connection and migrations.
 package database
 
 import (
@@ -17,30 +17,30 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/migrations"
 )
 
-// DB は SQLite への薄いラッパです。
+// DB is a thin wrapper around SQLite.
 type DB struct {
 	sql *sql.DB
 }
 
-// Open はデータベースを開き、必要な設定とマイグレーションを行います。
+// Open opens the database, applies settings, and runs migrations.
 func Open(ctx context.Context, path string) (*DB, error) {
 	if dir := filepath.Dir(path); dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
-			return nil, fmt.Errorf("DB ディレクトリを作成できません: %w", err)
+			return nil, fmt.Errorf("cannot create the database directory: %w", err)
 		}
 	}
 	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
-		return nil, fmt.Errorf("SQLite を開けません: %w", err)
+		return nil, fmt.Errorf("cannot open SQLite: %w", err)
 	}
-	// SQLite は単一ライタなので接続数を絞り、WAL でリーダを並行させる。
+	// SQLite has a single writer, so limit connections and use WAL for concurrent readers.
 	sqlDB.SetMaxOpenConns(8)
 	sqlDB.SetMaxIdleConns(4)
 	sqlDB.SetConnMaxLifetime(time.Hour)
 	if err := sqlDB.PingContext(ctx); err != nil {
 		sqlDB.Close()
-		return nil, fmt.Errorf("SQLite に接続できません: %w", err)
+		return nil, fmt.Errorf("cannot connect to SQLite: %w", err)
 	}
 	db := &DB{sql: sqlDB}
 	if err := db.Migrate(ctx); err != nil {
@@ -50,19 +50,19 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	return db, nil
 }
 
-// Close は接続を閉じます。
+// Close closes the connection.
 func (d *DB) Close() error { return d.sql.Close() }
 
-// SQL は生の *sql.DB を返します(リポジトリ層専用)。
+// SQL returns the raw *sql.DB (for the repository layer only).
 func (d *DB) SQL() *sql.DB { return d.sql }
 
-// Migrate は未適用のマイグレーションを順に適用します。
+// Migrate applies pending migrations in order.
 func (d *DB) Migrate(ctx context.Context) error {
 	if _, err := d.sql.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INTEGER PRIMARY KEY,
 		applied_at TEXT NOT NULL
 	)`); err != nil {
-		return fmt.Errorf("schema_migrations を作成できません: %w", err)
+		return fmt.Errorf("cannot create schema_migrations: %w", err)
 	}
 	applied := map[int]bool{}
 	rows, err := d.sql.QueryContext(ctx, `SELECT version FROM schema_migrations`)
@@ -96,7 +96,7 @@ func (d *DB) Migrate(ctx context.Context) error {
 	for _, name := range names {
 		ver, err := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
 		if err != nil {
-			return fmt.Errorf("マイグレーション名が不正です: %s", name)
+			return fmt.Errorf("invalid migration file name: %s", name)
 		}
 		if applied[ver] {
 			continue
@@ -106,7 +106,7 @@ func (d *DB) Migrate(ctx context.Context) error {
 			return err
 		}
 		if err := applyMigration(ctx, d.sql, ver, string(body)); err != nil {
-			return fmt.Errorf("マイグレーション %s を適用できません: %w", name, err)
+			return fmt.Errorf("cannot apply migration %s: %w", name, err)
 		}
 	}
 	return nil
@@ -131,7 +131,7 @@ func applyMigration(ctx context.Context, db *sql.DB, version int, body string) e
 	return tx.Commit()
 }
 
-// splitStatements は SQL をセミコロンで分割します(コメントとクォートを考慮)。
+// splitStatements splits SQL on semicolons, respecting comments and quotes.
 func splitStatements(body string) []string {
 	var out []string
 	var sb strings.Builder
@@ -170,19 +170,19 @@ func splitStatements(body string) []string {
 	return out
 }
 
-// Backup は VACUUM INTO による一貫スナップショットを作成します。
+// Backup creates a consistent snapshot using VACUUM INTO.
 func (d *DB) Backup(ctx context.Context, destPath string) error {
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o750); err != nil {
 		return err
 	}
 	_ = os.Remove(destPath)
 	if _, err := d.sql.ExecContext(ctx, `VACUUM INTO ?`, destPath); err != nil {
-		return fmt.Errorf("バックアップに失敗しました: %w", err)
+		return fmt.Errorf("backup failed: %w", err)
 	}
 	return nil
 }
 
-// SchemaVersion は適用済みの最大バージョンを返します。
+// SchemaVersion returns the highest applied version.
 func (d *DB) SchemaVersion(ctx context.Context) (int, error) {
 	var v sql.NullInt64
 	err := d.sql.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&v)

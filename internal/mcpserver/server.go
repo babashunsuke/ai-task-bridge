@@ -1,4 +1,4 @@
-// Package mcpserver は MCP ツール定義と HTTP ハンドラを提供します。
+// Package mcpserver defines the MCP tools and the HTTP handler.
 package mcpserver
 
 import (
@@ -17,7 +17,7 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/bridgeerr"
 )
 
-// Deps はツール実装が利用する依存です。
+// Deps are the dependencies used by the tool implementations.
 type Deps struct {
 	Authenticator *auth.Authenticator
 	Service       TaskService
@@ -27,35 +27,35 @@ type Deps struct {
 	ServerVersion string
 }
 
-// Limits はページネーション等の上限です。
+// Limits bounds pagination and request size.
 type Limits struct {
 	DefaultPageSize int
 	MaxPageSize     int
-	// MaxRequestBodyBytes は MCP のリクエスト本文の上限です(0 なら SDK 既定)。
+	// MaxRequestBodyBytes caps the MCP request body (0 uses the SDK default).
 	MaxRequestBodyBytes int64
 }
 
 type principalKey struct{}
 
-// WithPrincipal はコンテキストに Principal を格納します。
+// WithPrincipal stores a Principal in the context.
 func WithPrincipal(ctx context.Context, p *auth.Principal) context.Context {
 	return context.WithValue(ctx, principalKey{}, p)
 }
 
-// PrincipalFrom はコンテキストから Principal を取り出します。
+// PrincipalFrom extracts the Principal from the context.
 func PrincipalFrom(ctx context.Context) (*auth.Principal, bool) {
 	p, ok := ctx.Value(principalKey{}).(*auth.Principal)
 	return p, ok
 }
 
-// NewServer は MCP サーバを生成し、全ツールを登録します。
+// NewServer creates the MCP server and registers every tool.
 func NewServer(deps Deps) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    deps.ServerName,
 		Version: deps.ServerVersion,
 	}, &mcp.ServerOptions{
-		Instructions: "AI Task Bridge: AI エージェント間の作業依頼・情報交換・成果物受け渡しの窓口です。" +
-			"タスクIDは TASK-000001 形式です。引数 agent_id は指定できません(トークンからサーバ側で確定します)。",
+		Instructions: "AI Task Bridge: a broker for work requests, information exchange, and artifact hand-off between AI agents. " +
+			"Task IDs look like TASK-000001. Do not pass agent_id as an argument; the server derives it from your token.",
 		Logger: deps.Logger,
 	})
 	h := &handlers{deps: deps}
@@ -63,8 +63,8 @@ func NewServer(deps Deps) *mcp.Server {
 	return srv
 }
 
-// StreamableHandler は Streamable HTTP の MCP ハンドラを返します(認証なし)。
-// 認証は AuthMiddleware で外側にかけます。
+// StreamableHandler returns the Streamable HTTP MCP handler (unauthenticated).
+// Authentication is applied by wrapping it with AuthMiddleware.
 func StreamableHandler(deps Deps) http.Handler {
 	srv := NewServer(deps)
 	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server { return srv },
@@ -75,7 +75,7 @@ func StreamableHandler(deps Deps) http.Handler {
 		})
 }
 
-// extractToken は Authorization: Bearer / X-API-Key からトークンを取り出します。
+// extractToken extracts the token from Authorization: Bearer or X-API-Key.
 func extractToken(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); h != "" {
 		parts := strings.SplitN(h, " ", 2)
@@ -89,15 +89,15 @@ func extractToken(r *http.Request) string {
 	return ""
 }
 
-// AuthMiddleware は Bearer / X-API-Key 認証を行い、Principal をコンテキストに載せます。
+// AuthMiddleware authenticates the request and puts the Principal in the context.
 func AuthMiddleware(a *auth.Authenticator, logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := extractToken(r)
 		p, err := a.Authenticate(r.Context(), token)
 		if err != nil {
-			// トークンそのものはログに出さない。
+			// Never log the token itself.
 			be := bridgeerr.As(err)
-			logger.Warn("認証に失敗しました", "remote_addr", r.RemoteAddr,
+			logger.Warn("authentication failed", "remote_addr", r.RemoteAddr,
 				"code", string(be.Code))
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(be.HTTPStatus())
@@ -109,16 +109,16 @@ func AuthMiddleware(a *auth.Authenticator, logger *slog.Logger, next http.Handle
 	})
 }
 
-// currentPrincipal はハンドラ内で Principal を取得します。
+// currentPrincipal returns the authenticated Principal.
 func (h *handlers) currentPrincipal(ctx context.Context) (*auth.Principal, error) {
 	p, ok := PrincipalFrom(ctx)
 	if !ok || p == nil {
-		return nil, bridgeerr.New(bridgeerr.CodeUnauthenticated, false, "認証されていません")
+		return nil, bridgeerr.New(bridgeerr.CodeUnauthenticated, false, "not authenticated")
 	}
 	return p, nil
 }
 
-// toolError はエラーを MCP のツールエラー結果に変換します。
+// toolError converts an error into an MCP tool error result.
 func toolError(err error) (*mcp.CallToolResult, any, error) {
 	be := bridgeerr.As(err)
 	return &mcp.CallToolResult{
@@ -128,7 +128,7 @@ func toolError(err error) (*mcp.CallToolResult, any, error) {
 	}, nil, nil
 }
 
-// toolResult は構造化出力とJSONテキストを返します。
+// toolResult returns structured output and a JSON text block.
 func toolResult(out any) (*mcp.CallToolResult, any, error) {
 	b, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
@@ -139,7 +139,7 @@ func toolResult(out any) (*mcp.CallToolResult, any, error) {
 	}, out, nil
 }
 
-// resolvePage は limit/offset を正規化します。
+// resolvePage normalises limit and offset.
 func (h *handlers) resolvePage(limit, offset int) (int, int) {
 	d := h.deps.Limits.DefaultPageSize
 	if d <= 0 {
@@ -161,7 +161,7 @@ func (h *handlers) resolvePage(limit, offset int) (int, int) {
 	return limit, offset
 }
 
-// nextOffset は次ページのオフセットを返します。
+// nextOffset returns the offset of the next page.
 func nextOffset(offset, limit, total int) *int {
 	n := offset + limit
 	if n >= total {

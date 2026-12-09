@@ -11,10 +11,10 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/task"
 )
 
-// ================= AI による作業管理 =================
+// ================= Work management by agents =================
 
 type ClaimTaskIn struct {
-	TaskID string `json:"task_id" jsonschema:"確保するタスクID"`
+	TaskID string `json:"task_id" jsonschema:"task ID to claim"`
 }
 
 type ClaimOut struct {
@@ -69,9 +69,9 @@ func (h *handlers) claimTask(ctx context.Context, _ *mcp.CallToolRequest, in Cla
 }
 
 type ClaimNextIn struct {
-	Project     []string `json:"project,omitempty" jsonschema:"対象プロジェクト(省略時は担当可能なすべて)"`
-	TaskType    []string `json:"task_type,omitempty" jsonschema:"対象作業種別"`
-	PriorityMin string   `json:"priority_min,omitempty" jsonschema:"最低優先度。low/normal/high/urgent"`
+	Project     []string `json:"project,omitempty" jsonschema:"projects to consider (default: all you support)"`
+	TaskType    []string `json:"task_type,omitempty" jsonschema:"task types to consider"`
+	PriorityMin string   `json:"priority_min,omitempty" jsonschema:"minimum priority: low/normal/high/urgent"`
 }
 
 type ClaimNextOut struct {
@@ -98,7 +98,7 @@ func (h *handlers) claimNext(ctx context.Context, _ *mcp.CallToolRequest, in Cla
 		types = p.SupportedTaskTypes
 	}
 	if in.PriorityMin != "" && !model.Priority(in.PriorityMin).IsValid() {
-		return toolError(bridgeerr.Invalid("priority_min が不正です: %s", in.PriorityMin))
+		return toolError(bridgeerr.Invalid("invalid priority_min: %s", in.PriorityMin))
 	}
 	res, err := h.deps.Service.ClaimNextTask(ctx, task.ClaimNextParams{
 		AgentID: p.AgentID, Projects: projects, TaskTypes: types,
@@ -108,15 +108,15 @@ func (h *handlers) claimNext(ctx context.Context, _ *mcp.CallToolRequest, in Cla
 		return toolError(err)
 	}
 	if res == nil {
-		return toolResult(ClaimNextOut{Task: nil, Note: "条件に合う未処理タスクはありません"})
+		return toolResult(ClaimNextOut{Task: nil, Note: "no queued task matches the criteria"})
 	}
 	out := toClaimOut(res)
 	return toolResult(ClaimNextOut{Task: &out})
 }
 
 type StartTaskIn struct {
-	TaskID  string `json:"task_id" jsonschema:"タスクID"`
-	LeaseID string `json:"lease_id" jsonschema:"claim で得たリースID"`
+	TaskID  string `json:"task_id" jsonschema:"task ID"`
+	LeaseID string `json:"lease_id" jsonschema:"lease ID obtained from claim_task"`
 }
 
 func (h *handlers) startTask(ctx context.Context, _ *mcp.CallToolRequest, in StartTaskIn) (*mcp.CallToolResult, any, error) {
@@ -131,15 +131,15 @@ func (h *handlers) startTask(ctx context.Context, _ *mcp.CallToolRequest, in Sta
 	return toolResult(map[string]any{
 		"task_id": t.TaskID, "status": t.Status, "attempt": t.Attempt,
 		"storage_path": storagePath,
-		"note": "共通ストレージの run ディレクトリを用意しました。" +
-			"成果物は upload_artifact / register_artifact で登録してください。",
+		"note": "Prepared the run directory in shared storage. " +
+			"Register artifacts with upload_artifact / register_artifact.",
 	})
 }
 
 type ReleaseTaskIn struct {
-	TaskID  string `json:"task_id" jsonschema:"タスクID"`
-	LeaseID string `json:"lease_id" jsonschema:"リースID"`
-	Reason  string `json:"reason,omitempty" jsonschema:"解放理由"`
+	TaskID  string `json:"task_id" jsonschema:"task ID"`
+	LeaseID string `json:"lease_id" jsonschema:"lease ID"`
+	Reason  string `json:"reason,omitempty" jsonschema:"reason for releasing"`
 }
 
 func (h *handlers) releaseTask(ctx context.Context, _ *mcp.CallToolRequest, in ReleaseTaskIn) (*mcp.CallToolResult, any, error) {
@@ -155,8 +155,8 @@ func (h *handlers) releaseTask(ctx context.Context, _ *mcp.CallToolRequest, in R
 }
 
 type HeartbeatIn struct {
-	TaskID  string `json:"task_id" jsonschema:"タスクID"`
-	LeaseID string `json:"lease_id" jsonschema:"リースID"`
+	TaskID  string `json:"task_id" jsonschema:"task ID"`
+	LeaseID string `json:"lease_id" jsonschema:"lease ID"`
 }
 
 func (h *handlers) heartbeat(ctx context.Context, _ *mcp.CallToolRequest, in HeartbeatIn) (*mcp.CallToolResult, any, error) {
@@ -176,10 +176,10 @@ func (h *handlers) heartbeat(ctx context.Context, _ *mcp.CallToolRequest, in Hea
 }
 
 type UpdateProgressIn struct {
-	TaskID  string `json:"task_id" jsonschema:"タスクID"`
-	LeaseID string `json:"lease_id" jsonschema:"リースID"`
-	Percent int    `json:"percent" jsonschema:"進捗 0〜100"`
-	Note    string `json:"note,omitempty" jsonschema:"進捗メモ"`
+	TaskID  string `json:"task_id" jsonschema:"task ID"`
+	LeaseID string `json:"lease_id" jsonschema:"lease ID"`
+	Percent int    `json:"percent" jsonschema:"progress 0-100"`
+	Note    string `json:"note,omitempty" jsonschema:"progress note"`
 }
 
 func (h *handlers) updateProgress(ctx context.Context, _ *mcp.CallToolRequest, in UpdateProgressIn) (*mcp.CallToolResult, any, error) {
@@ -195,9 +195,9 @@ func (h *handlers) updateProgress(ctx context.Context, _ *mcp.CallToolRequest, i
 }
 
 type BlockTaskIn struct {
-	TaskID  string `json:"task_id" jsonschema:"タスクID"`
-	LeaseID string `json:"lease_id" jsonschema:"リースID"`
-	Reason  string `json:"reason" jsonschema:"継続不能の理由"`
+	TaskID  string `json:"task_id" jsonschema:"task ID"`
+	LeaseID string `json:"lease_id" jsonschema:"lease ID"`
+	Reason  string `json:"reason" jsonschema:"reason the work cannot continue"`
 }
 
 func (h *handlers) blockTask(ctx context.Context, _ *mcp.CallToolRequest, in BlockTaskIn) (*mcp.CallToolResult, any, error) {
@@ -213,10 +213,10 @@ func (h *handlers) blockTask(ctx context.Context, _ *mcp.CallToolRequest, in Blo
 }
 
 type FailTaskIn struct {
-	TaskID  string `json:"task_id" jsonschema:"タスクID"`
-	LeaseID string `json:"lease_id" jsonschema:"リースID"`
-	Reason  string `json:"reason" jsonschema:"失敗理由"`
-	Retry   bool   `json:"retry,omitempty" jsonschema:"true なら再実行待ち(queued)に戻す"`
+	TaskID  string `json:"task_id" jsonschema:"task ID"`
+	LeaseID string `json:"lease_id" jsonschema:"lease ID"`
+	Reason  string `json:"reason" jsonschema:"failure reason"`
+	Retry   bool   `json:"retry,omitempty" jsonschema:"if true, return the task to the queue (queued)"`
 }
 
 func (h *handlers) failTask(ctx context.Context, _ *mcp.CallToolRequest, in FailTaskIn) (*mcp.CallToolResult, any, error) {

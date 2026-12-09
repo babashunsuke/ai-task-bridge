@@ -81,8 +81,9 @@ For production installs see `docs/install.md`; for AI client configuration see `
 
 ## Documentation
 
-> The detailed design and operational docs are currently written in Japanese.
-> The English README summarizes the project; see `docs/` for the full specifications.
+> **Code, configuration, CLI output, logs, and error messages are all in English.**
+> The detailed design and operations documents under `docs/` are written in Japanese
+> (see also [README.ja.md](README.ja.md)).
 
 | Document | Contents |
 |---|---|

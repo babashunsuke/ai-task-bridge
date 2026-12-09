@@ -15,7 +15,7 @@ type handlers struct {
 	deps Deps
 }
 
-// ---------- 共通出力型 ----------
+// ---------- shared output types ----------
 
 type Page struct {
 	NextOffset *int `json:"next_offset"`
@@ -33,7 +33,7 @@ func addTool[In any](srv *mcp.Server, t *mcp.Tool, fn func(context.Context, *mcp
 	mcp.AddTool(srv, t, fn)
 }
 
-// checkPerm は権限を検証します。
+// checkPerm verifies the caller has the permission.
 func (h *handlers) checkPerm(ctx context.Context, perm auth.Permission, tool string) (*auth.Principal, error) {
 	p, err := h.currentPrincipal(ctx)
 	if err != nil {
@@ -45,7 +45,7 @@ func (h *handlers) checkPerm(ctx context.Context, perm auth.Permission, tool str
 	return p, nil
 }
 
-// checkTaskProject はタスクのプロジェクト権限を検証します。
+// checkTaskProject verifies access to the task project.
 func (h *handlers) checkTaskProject(ctx context.Context, p *auth.Principal, taskID string) (*model.Task, error) {
 	t, err := h.deps.Service.GetTask(ctx, taskID)
 	if err != nil {
@@ -57,50 +57,50 @@ func (h *handlers) checkTaskProject(ctx context.Context, p *auth.Principal, task
 	return t, nil
 }
 
-// ================= 作業依頼・検索 =================
+// ================= Task submission and lookup =================
 
 type SourceIn struct {
-	System       string `json:"system,omitempty" jsonschema:"元システム。例: azure-devops"`
-	Organization string `json:"organization,omitempty" jsonschema:"組織名"`
-	Project      string `json:"project,omitempty" jsonschema:"元システム側のプロジェクト名"`
-	WorkItemID   string `json:"work_item_id,omitempty" jsonschema:"ワークアイテムID (例: 12345)"`
-	WorkItemType string `json:"work_item_type,omitempty" jsonschema:"Bug, Task, User Story, Feature, Issue など"`
-	Revision     string `json:"revision,omitempty" jsonschema:"ワークアイテムのリビジョン"`
-	SourceURL    string `json:"source_url,omitempty" jsonschema:"元項目のURL(転送許可済みのもの)"`
+	System       string `json:"system,omitempty" jsonschema:"source system, e.g. azure-devops"`
+	Organization string `json:"organization,omitempty" jsonschema:"organization name"`
+	Project      string `json:"project,omitempty" jsonschema:"project name in the source system"`
+	WorkItemID   string `json:"work_item_id,omitempty" jsonschema:"work item ID, e.g. 12345"`
+	WorkItemType string `json:"work_item_type,omitempty" jsonschema:"work item type: Bug, Task, User Story, Feature, Issue, ..."`
+	Revision     string `json:"revision,omitempty" jsonschema:"work item revision"`
+	SourceURL    string `json:"source_url,omitempty" jsonschema:"URL of the source item (only if allowed to be shared)"`
 }
 
 type RelatedItemIn struct {
-	ID       string   `json:"id" jsonschema:"関連ワークアイテムID"`
-	Relation string   `json:"relation,omitempty" jsonschema:"関連種別。例: parent, related, blocks"`
-	Title    string   `json:"title,omitempty" jsonschema:"タイトル"`
-	Body     string   `json:"body,omitempty" jsonschema:"本文"`
-	Comments []string `json:"comments,omitempty" jsonschema:"コメント(転送許可済みのもの)"`
+	ID       string   `json:"id" jsonschema:"related work item ID"`
+	Relation string   `json:"relation,omitempty" jsonschema:"relation kind, e.g. parent, related, blocks"`
+	Title    string   `json:"title,omitempty" jsonschema:"title"`
+	Body     string   `json:"body,omitempty" jsonschema:"body"`
+	Comments []string `json:"comments,omitempty" jsonschema:"comments (only if allowed to be shared)"`
 }
 
 type ConstraintsIn struct {
-	AllowSourceChanges    bool     `json:"allow_source_changes,omitempty" jsonschema:"ソースコード変更を許可するか。既定 false"`
-	AllowProductionAccess bool     `json:"allow_production_access,omitempty" jsonschema:"本番環境へのアクセスを許可するか。既定 false"`
-	AllowNetworkTest      bool     `json:"allow_network_test,omitempty" jsonschema:"ネットワークテストを許可するか。既定 false"`
-	AllowedHosts          []string `json:"allowed_hosts,omitempty" jsonschema:"テストでアクセスしてよいホスト"`
-	TimeLimitMinutes      int      `json:"time_limit_minutes,omitempty" jsonschema:"作業時間の上限(分)"`
-	Notes                 string   `json:"notes,omitempty" jsonschema:"その他の制約"`
+	AllowSourceChanges    bool     `json:"allow_source_changes,omitempty" jsonschema:"allow source code changes (default false)"`
+	AllowProductionAccess bool     `json:"allow_production_access,omitempty" jsonschema:"allow access to production (default false)"`
+	AllowNetworkTest      bool     `json:"allow_network_test,omitempty" jsonschema:"allow network testing (default false)"`
+	AllowedHosts          []string `json:"allowed_hosts,omitempty" jsonschema:"hosts that may be accessed during testing"`
+	TimeLimitMinutes      int      `json:"time_limit_minutes,omitempty" jsonschema:"time limit in minutes"`
+	Notes                 string   `json:"notes,omitempty" jsonschema:"other constraints"`
 }
 
 type SubmitTaskIn struct {
-	Project            string          `json:"project" jsonschema:"対象プロジェクト(設定済みキー。例: sample-product)"`
-	TaskType           string          `json:"task_type" jsonschema:"作業種別。例: bug-reproduction, test-plan, code-analysis"`
-	Title              string          `json:"title" jsonschema:"タイトル"`
-	Description        string          `json:"description" jsonschema:"作業依頼内容"`
-	Priority           string          `json:"priority,omitempty" jsonschema:"low/normal/high/urgent (既定 normal)"`
-	IdempotencyKey     string          `json:"idempotency_key,omitempty" jsonschema:"重複登録防止キー。同じキーの再送は既存タスクを返します"`
-	Source             *SourceIn       `json:"source,omitempty" jsonschema:"元情報の識別情報"`
-	RelatedItems       []RelatedItemIn `json:"related_items,omitempty" jsonschema:"関連ワークアイテム"`
-	Repository         string          `json:"repository,omitempty" jsonschema:"対象リポジトリ"`
-	GitRef             string          `json:"git_ref,omitempty" jsonschema:"対象ブランチ・タグ"`
-	GitCommit          string          `json:"git_commit,omitempty" jsonschema:"検証対象コミット"`
-	RequestedActions   []string        `json:"requested_actions,omitempty" jsonschema:"要求する作業"`
-	Constraints        *ConstraintsIn  `json:"constraints,omitempty" jsonschema:"作業上の制約"`
-	AcceptanceCriteria []string        `json:"acceptance_criteria,omitempty" jsonschema:"完了条件"`
+	Project            string          `json:"project" jsonschema:"project key as configured, e.g. sample-product"`
+	TaskType           string          `json:"task_type" jsonschema:"task type, e.g. bug-reproduction, test-plan, code-analysis"`
+	Title              string          `json:"title" jsonschema:"title"`
+	Description        string          `json:"description" jsonschema:"what should be done"`
+	Priority           string          `json:"priority,omitempty" jsonschema:"low/normal/high/urgent (default normal)"`
+	IdempotencyKey     string          `json:"idempotency_key,omitempty" jsonschema:"idempotency key; resending the same key returns the existing task"`
+	Source             *SourceIn       `json:"source,omitempty" jsonschema:"identifiers of the source item"`
+	RelatedItems       []RelatedItemIn `json:"related_items,omitempty" jsonschema:"related work items"`
+	Repository         string          `json:"repository,omitempty" jsonschema:"target repository"`
+	GitRef             string          `json:"git_ref,omitempty" jsonschema:"target branch or tag"`
+	GitCommit          string          `json:"git_commit,omitempty" jsonschema:"commit under test"`
+	RequestedActions   []string        `json:"requested_actions,omitempty" jsonschema:"requested actions"`
+	Constraints        *ConstraintsIn  `json:"constraints,omitempty" jsonschema:"constraints for the work"`
+	AcceptanceCriteria []string        `json:"acceptance_criteria,omitempty" jsonschema:"acceptance criteria"`
 }
 
 type SubmitTaskOut struct {
@@ -123,7 +123,7 @@ func (h *handlers) submitTask(ctx context.Context, _ *mcp.CallToolRequest, in Su
 	}
 	if !p.HasTaskType(in.TaskType) {
 		return toolError(bridgeerr.New(bridgeerr.CodeTaskTypeNotAllowed, false,
-			"この作業種別は依頼できません: %s", in.TaskType))
+			"this task type cannot be submitted: %s", in.TaskType))
 	}
 	src := model.Source{}
 	if in.Source != nil {
@@ -164,21 +164,21 @@ func (h *handlers) submitTask(ctx context.Context, _ *mcp.CallToolRequest, in Su
 	out := SubmitTaskOut{TaskID: t.TaskID, Status: string(t.Status), Attempt: t.Attempt,
 		GiteaOwner: t.GiteaOwner, GiteaRepo: t.GiteaRepo, GiteaIssue: t.GiteaIssueNumber}
 	if !created {
-		out.Warnings = append(out.Warnings, "同じ idempotency_key のタスクが既に存在するため、既存タスクを返しました")
+		out.Warnings = append(out.Warnings, "a task with the same idempotency_key already exists; returned the existing task")
 	} else if t.GiteaIssueNumber == nil && t.GiteaOwner != "" {
-		out.Warnings = append(out.Warnings, "Gitea Issue は非同期で作成されます(番号は get_task で確認してください)")
+		out.Warnings = append(out.Warnings, "the Gitea issue is created asynchronously (check the number with get_task)")
 	}
 	return toolResult(out)
 }
 
 type ListTasksIn struct {
-	Status        []string `json:"status,omitempty" jsonschema:"状態で絞り込み(例: queued, running)"`
-	TaskType      []string `json:"task_type,omitempty" jsonschema:"作業種別で絞り込み"`
-	Project       []string `json:"project,omitempty" jsonschema:"プロジェクトで絞り込み"`
-	Priority      []string `json:"priority,omitempty" jsonschema:"優先度で絞り込み"`
-	AssignedAgent string   `json:"assigned_agent,omitempty" jsonschema:"担当エージェントID"`
-	Limit         int      `json:"limit,omitempty" jsonschema:"取得件数(既定50, 最大200)"`
-	Offset        int      `json:"offset,omitempty" jsonschema:"開始位置(既定0)"`
+	Status        []string `json:"status,omitempty" jsonschema:"filter by status, e.g. queued, running"`
+	TaskType      []string `json:"task_type,omitempty" jsonschema:"filter by task type"`
+	Project       []string `json:"project,omitempty" jsonschema:"filter by project"`
+	Priority      []string `json:"priority,omitempty" jsonschema:"filter by priority"`
+	AssignedAgent string   `json:"assigned_agent,omitempty" jsonschema:"assigned agent ID"`
+	Limit         int      `json:"limit,omitempty" jsonschema:"maximum number of items (default 50, max 200)"`
+	Offset        int      `json:"offset,omitempty" jsonschema:"offset (default 0)"`
 }
 
 type TaskSummary struct {
@@ -223,13 +223,13 @@ func (h *handlers) listTasks(ctx context.Context, _ *mcp.CallToolRequest, in Lis
 	f := task.ListFilter{TaskTypes: in.TaskType, AssignedAgent: in.AssignedAgent, Limit: limit, Offset: offset}
 	for _, s := range in.Status {
 		if !model.Status(s).IsValid() {
-			return toolError(bridgeerr.Invalid("status が不正です: %s", s))
+			return toolError(bridgeerr.Invalid("invalid status: %s", s))
 		}
 		f.Statuses = append(f.Statuses, model.Status(s))
 	}
 	for _, pr := range in.Priority {
 		if !model.Priority(pr).IsValid() {
-			return toolError(bridgeerr.Invalid("priority が不正です: %s", pr))
+			return toolError(bridgeerr.Invalid("invalid priority: %s", pr))
 		}
 		f.Priorities = append(f.Priorities, model.Priority(pr))
 	}
@@ -253,7 +253,7 @@ func (h *handlers) listTasks(ctx context.Context, _ *mcp.CallToolRequest, in Lis
 }
 
 type GetTaskIn struct {
-	TaskID string `json:"task_id" jsonschema:"タスクID (例: TASK-000001)"`
+	TaskID string `json:"task_id" jsonschema:"task ID, e.g. TASK-000001"`
 }
 
 func (h *handlers) getTask(ctx context.Context, _ *mcp.CallToolRequest, in GetTaskIn) (*mcp.CallToolResult, any, error) {
@@ -272,12 +272,12 @@ func (h *handlers) getTask(ctx context.Context, _ *mcp.CallToolRequest, in GetTa
 }
 
 type FindTasksIn struct {
-	Query        string   `json:"query,omitempty" jsonschema:"タイトル・本文・コメントの部分一致キーワード"`
-	WorkItemID   string   `json:"work_item_id,omitempty" jsonschema:"元システムのワークアイテムID"`
-	SourceSystem string   `json:"source_system,omitempty" jsonschema:"元システム(例: azure-devops)"`
-	Project      []string `json:"project,omitempty" jsonschema:"プロジェクトで絞り込み"`
-	Limit        int      `json:"limit,omitempty" jsonschema:"取得件数(既定50, 最大200)"`
-	Offset       int      `json:"offset,omitempty" jsonschema:"開始位置"`
+	Query        string   `json:"query,omitempty" jsonschema:"substring to match in title, description, or comments"`
+	WorkItemID   string   `json:"work_item_id,omitempty" jsonschema:"work item ID in the source system"`
+	SourceSystem string   `json:"source_system,omitempty" jsonschema:"source system, e.g. azure-devops"`
+	Project      []string `json:"project,omitempty" jsonschema:"filter by project"`
+	Limit        int      `json:"limit,omitempty" jsonschema:"maximum number of items (default 50, max 200)"`
+	Offset       int      `json:"offset,omitempty" jsonschema:"offset"`
 }
 
 func (h *handlers) findTasks(ctx context.Context, _ *mcp.CallToolRequest, in FindTasksIn) (*mcp.CallToolResult, any, error) {
@@ -286,7 +286,7 @@ func (h *handlers) findTasks(ctx context.Context, _ *mcp.CallToolRequest, in Fin
 		return toolError(err)
 	}
 	if in.Query == "" && in.WorkItemID == "" && in.SourceSystem == "" {
-		return toolError(bridgeerr.Invalid("query / work_item_id / source_system のいずれかを指定してください"))
+		return toolError(bridgeerr.Invalid("specify one of query, work_item_id, or source_system"))
 	}
 	limit, offset := h.resolvePage(in.Limit, in.Offset)
 	projects := in.Project
@@ -311,8 +311,8 @@ func (h *handlers) findTasks(ctx context.Context, _ *mcp.CallToolRequest, in Fin
 }
 
 type CancelTaskIn struct {
-	TaskID string `json:"task_id" jsonschema:"タスクID"`
-	Reason string `json:"reason,omitempty" jsonschema:"キャンセル理由"`
+	TaskID string `json:"task_id" jsonschema:"task ID"`
+	Reason string `json:"reason,omitempty" jsonschema:"reason for cancelling"`
 }
 
 func (h *handlers) cancelTask(ctx context.Context, _ *mcp.CallToolRequest, in CancelTaskIn) (*mcp.CallToolResult, any, error) {
@@ -325,7 +325,7 @@ func (h *handlers) cancelTask(ctx context.Context, _ *mcp.CallToolRequest, in Ca
 		return toolError(err)
 	}
 	if p.Role == auth.RoleRequester && t.Requester != p.AgentID {
-		return toolError(bridgeerr.Forbidden("他の依頼元が登録したタスクはキャンセルできません"))
+		return toolError(bridgeerr.Forbidden("a task submitted by another requester cannot be cancelled"))
 	}
 	res, err := h.deps.Service.CancelTask(ctx, in.TaskID, p.AgentID, in.Reason)
 	if err != nil {
@@ -335,8 +335,8 @@ func (h *handlers) cancelTask(ctx context.Context, _ *mcp.CallToolRequest, in Ca
 }
 
 type RetryTaskIn struct {
-	TaskID string `json:"task_id" jsonschema:"タスクID"`
-	Reason string `json:"reason,omitempty" jsonschema:"再実行理由"`
+	TaskID string `json:"task_id" jsonschema:"task ID"`
+	Reason string `json:"reason,omitempty" jsonschema:"reason for retrying"`
 }
 
 func (h *handlers) retryTask(ctx context.Context, _ *mcp.CallToolRequest, in RetryTaskIn) (*mcp.CallToolResult, any, error) {
@@ -349,7 +349,7 @@ func (h *handlers) retryTask(ctx context.Context, _ *mcp.CallToolRequest, in Ret
 		return toolError(err)
 	}
 	if p.Role == auth.RoleRequester && t.Requester != p.AgentID {
-		return toolError(bridgeerr.Forbidden("他の依頼元が登録したタスクは再実行できません"))
+		return toolError(bridgeerr.Forbidden("a task submitted by another requester cannot be retried"))
 	}
 	res, err := h.deps.Service.RetryTask(ctx, in.TaskID, p.AgentID, in.Reason)
 	if err != nil {

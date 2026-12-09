@@ -2,10 +2,10 @@ package auth
 
 import "github.com/babashunsuke/ai-task-bridge/internal/bridgeerr"
 
-// Permission はツール単位の権限です。
+// Permission is a per-tool permission.
 type Permission string
 
-// ツールが要求する権限。ロールごとに許可集合を定義します。
+// Permissions required by tools. Each role has its own allow set.
 const (
 	PermSubmitTask       Permission = "submit_task"
 	PermReadTask         Permission = "read_task"
@@ -23,7 +23,7 @@ const (
 	PermAdmin            Permission = "admin"
 )
 
-// rolePermissions はロールごとの許可権限です。
+// rolePermissions maps roles to allowed permissions.
 var rolePermissions = map[Role]map[Permission]bool{
 	RoleRequester: {
 		PermSubmitTask: true, PermReadTask: true, PermCancelTask: true, PermRetryTask: true,
@@ -45,7 +45,7 @@ var rolePermissions = map[Role]map[Permission]bool{
 	},
 }
 
-// Can はロールが権限を持つかを返します。
+// Can reports whether a role has a permission.
 func Can(r Role, p Permission) bool {
 	m, ok := rolePermissions[r]
 	if !ok {
@@ -54,22 +54,22 @@ func Can(r Role, p Permission) bool {
 	return m[p]
 }
 
-// Check は権限がなければ FORBIDDEN エラーを返します。
+// Check returns a FORBIDDEN error when the permission is missing.
 func Check(r Role, p Permission, toolName string) error {
 	if Can(r, p) {
 		return nil
 	}
 	return bridgeerr.New(bridgeerr.CodeForbidden, false,
-		"ロール %s は %s を実行できません", r, toolName).
+		"role %s cannot perform %s", r, toolName).
 		WithDetails("role", r, "tool", toolName, "required", string(p))
 }
 
-// CheckProject はプロジェクト権限を検証します。
+// CheckProject verifies project access.
 func CheckProject(p *Principal, project string) error {
 	if p.HasProject(project) {
 		return nil
 	}
 	return bridgeerr.New(bridgeerr.CodeProjectNotAllowed, false,
-		"プロジェクト %s へのアクセス権限がありません", project).
+		"no access to project %s", project).
 		WithDetails("project", project, "allowed", p.SupportedProjects)
 }

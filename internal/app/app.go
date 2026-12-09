@@ -1,4 +1,4 @@
-// Package app は設定からサービス一式を組み立てます(サーバと CLI の共通部分)。
+// Package app wires the services from configuration (shared by server and CLI).
 package app
 
 import (
@@ -18,14 +18,14 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/task"
 )
 
-// TaskTypes は対応する作業種別です。設定で拡張する場合は config から渡します。
+// TaskTypes lists the supported task types.
 var TaskTypes = []string{
 	"bug-reproduction", "test-plan", "regression-test", "integration-test",
 	"unit-test", "code-analysis", "code-review", "root-cause-analysis",
 	"security-test", "performance-test", "documentation", "technical-research", "custom",
 }
 
-// App はサービス一式です。
+// App holds the wired services.
 type App struct {
 	Config *config.Config
 	DB     *database.DB
@@ -34,11 +34,11 @@ type App struct {
 	Syncer *gitea.Syncer
 	FS     *storage.Store
 	Logger *slog.Logger
-	// Gitea クライアント(有効時のみ)
+	// Gitea client (only when enabled)
 	GiteaClient *gitea.Client
 }
 
-// NewLogger は slog.Logger を生成します。
+// NewLogger creates a slog.Logger.
 func NewLogger(level, format string, w *os.File) *slog.Logger {
 	var lvl slog.Level
 	switch strings.ToLower(level) {
@@ -61,9 +61,9 @@ func NewLogger(level, format string, w *os.File) *slog.Logger {
 	return slog.New(h)
 }
 
-// ResolveCredential は systemd Credentials($CREDENTIALS_DIRECTORY)または
-// 環境変数(AI_TASK_BRIDGE_<名前>)から秘密情報を読みます。
-// 設定ファイルに秘密情報そのものを書かせないための経路です。
+// ResolveCredential reads a secret from systemd credentials ($CREDENTIALS_DIRECTORY)
+// or from an environment variable (AI_TASK_BRIDGE_<NAME>).
+// This keeps secrets out of the configuration file.
 func ResolveCredential(name string) (string, error) {
 	// 1. $CREDENTIALS_DIRECTORY/<name>
 	if dir := os.Getenv("CREDENTIALS_DIRECTORY"); dir != "" {
@@ -72,18 +72,18 @@ func ResolveCredential(name string) (string, error) {
 			return strings.TrimSpace(string(b)), nil
 		}
 	}
-	// 2. 環境変数 (AI_TASK_BRIDGE_<NAME 大文字>) — systemd を使わない開発時のみ
+	// 2. environment variable (AI_TASK_BRIDGE_<NAME>) -- development only, without systemd
 	envKey := "AI_TASK_BRIDGE_" + strings.ToUpper(name)
 	if v := os.Getenv(envKey); v != "" {
 		return strings.TrimSpace(v), nil
 	}
 	return "", fmt.Errorf(
-		"Credential %q が見つかりません。"+
-			"systemd の LoadCredentialEncrypted で登録するか、開発時のみ環境変数 %s を設定してください",
+		"Credential %q was not found. "+
+			"Register it with systemd LoadCredentialEncrypted, or set the %s environment variable for development.",
 		name, envKey)
 }
 
-// Build は設定からアプリを構築します。gitea が無効でも動作します。
+// Build constructs the app from configuration. It works with Gitea disabled.
 func Build(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, error) {
 	db, err := database.Open(ctx, cfg.Database.Path)
 	if err != nil {
@@ -110,7 +110,7 @@ func Build(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, 
 		token, err := ResolveCredential(cfg.Gitea.TokenCredential)
 		if err != nil {
 			db.Close()
-			return nil, fmt.Errorf("Gitea トークンを取得できません: %w", err)
+			return nil, fmt.Errorf("cannot obtain the Gitea token: %w", err)
 		}
 		giteaClient = gitea.NewClient(cfg.Gitea.URL, token,
 			time.Duration(cfg.Gitea.TimeoutSeconds)*time.Second)
@@ -150,17 +150,17 @@ func Build(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, 
 	}, nil
 }
 
-// Close はリソースを解放します。
+// Close releases resources.
 func (a *App) Close() error { return a.DB.Close() }
 
-// projectResolver は設定から Gitea リポジトリを引きます。
+// projectResolver resolves Gitea repositories from configuration.
 type projectResolver struct {
 	cfg *config.Config
 }
 
-// GiteaTarget はプロジェクトと作業種別から Gitea リポジトリを解決します。
-// 作業種別に一致する repositories[].task_types があればそれを、
-// 無ければ primary を使います。
+// GiteaTarget resolves the Gitea repository for a project and task type.
+// A matching repositories[].task_types entry wins;
+// otherwise the primary repository is used.
 func (r projectResolver) GiteaTarget(project, taskType string) (string, string, bool) {
 	p, ok := r.cfg.Project(project)
 	if !ok {
@@ -173,13 +173,13 @@ func (r projectResolver) GiteaTarget(project, taskType string) (string, string, 
 	return repo.Owner, repo.Repo, true
 }
 
-// auditSink は監査ログを DB に記録します。
+// auditSink stores audit events in the database.
 type auditSink struct {
 	db     *database.DB
 	logger *slog.Logger
 }
 
-// Record は監査イベントを保存します。秘匿情報は含めません。
+// Record stores an audit event. It never contains secrets.
 func (s *auditSink) Record(ctx context.Context, ev task.AuditEvent) {
 	_, err := s.db.SQL().ExecContext(ctx, `INSERT INTO audit_logs
 		(at, actor, actor_role, action, task_id, project, result, detail, remote_addr)
@@ -187,18 +187,18 @@ func (s *auditSink) Record(ctx context.Context, ev task.AuditEvent) {
 		time.Now().UTC().Format(time.RFC3339Nano), ev.Actor, ev.Role, ev.Action,
 		ev.TaskID, ev.Project, ev.Result, ev.Detail, "")
 	if err != nil {
-		s.logger.Error("監査ログの保存に失敗しました", "error", err)
+		s.logger.Error("failed to store the audit log", "error", err)
 	}
 	s.logger.Info("audit", "action", ev.Action, "actor", ev.Actor, "task_id", ev.TaskID,
 		"result", ev.Result)
 }
 
-// CleanupAdapter は task.Store のクリーンアップを scheduler から使えるようにします。
+// CleanupAdapter exposes task.Store cleanup to the scheduler.
 type CleanupAdapter struct {
 	Store *task.Store
 }
 
-// ApplyCleanup は scheduler.Cleaner を実装します。
+// ApplyCleanup implements scheduler.Cleaner.
 func (c CleanupAdapter) ApplyCleanup(ctx context.Context, p scheduler.CleanupParams) (scheduler.CleanupPlanInfo, error) {
 	plan, res, err := c.Store.ApplyCleanup(ctx, task.CleanupParams{
 		OlderThanDays:      p.OlderThanDays,
@@ -216,7 +216,7 @@ func (c CleanupAdapter) ApplyCleanup(ctx context.Context, p scheduler.CleanupPar
 	}, nil
 }
 
-// StatusSummary はサーバ状態の概要です。
+// StatusSummary summarises server state.
 func (a *App) StatusSummary(ctx context.Context) (map[string]any, error) {
 	var tasks, queued, running int
 	sqlDB := a.DB.SQL()

@@ -1,23 +1,23 @@
-# AI Task Bridge 用 Caddy 設定例
-# 既存の Caddyfile に追記する形でも利用できます。
-# 既存サービスに影響を与えないよう、専用の仮想ホストとして定義しています。
+# Caddy configuration example for AI Task Bridge
+# It can be appended to an existing Caddyfile.
+# It is defined as a dedicated virtual host so existing services are unaffected.
 #
-# TLS: 社内 CA の証明書を使う場合は tls ディレクティブで証明書と鍵を指定してください。
-# 自己署名証明書の自動生成(internal)は LAN 内テスト向けです。
+# TLS: with an internal CA, point the tls directive at your certificate and key.
+# The automatic self-signed certificate (internal) is meant for LAN testing.
 
 ai-task-bridge.internal.example {
-	# 社内 CA / 自己署名を使う場合:
+	# With an internal CA or a self-signed certificate:
 	# tls /etc/ssl/ai-task-bridge/fullchain.pem /etc/ssl/ai-task-bridge/privkey.pem
 	tls internal
 
 	encode gzip
 
-	# アクセス元を許可された LAN/VPN に制限する(必要に応じて調整)
+	# Restrict access to allowed LAN/VPN ranges (adjust as needed)
 	@allowed remote_ip 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fd00::/8
 	handle @allowed {
-		# リバースプロキシからバックエンドへ
+		# Proxy to the backend
 		reverse_proxy 127.0.0.1:8140 {
-			# MCP はストリーミング(SSE)を使うためタイムアウトを長めにする
+			# MCP uses streaming (SSE), so allow long timeouts
 			transport http {
 				read_timeout 15m
 				write_timeout 15m
@@ -34,7 +34,7 @@ ai-task-bridge.internal.example {
 		format json
 	}
 
-	# セキュリティヘッダ
+	# Security headers
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"

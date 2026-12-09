@@ -1,5 +1,5 @@
-// Package gitea は Gitea Issue への同期を担当します。
-// TicketService インタフェースにより他のチケット管理サービスへ差し替え可能です。
+// Package gitea synchronises tasks to Gitea issues.
+// The TicketService interface allows swapping in another ticket system.
 package gitea
 
 import (
@@ -9,27 +9,27 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/model"
 )
 
-// Ticket はチケット管理サービス上の Issue に対応します。
+// Ticket represents an issue in a ticket system.
 type Ticket struct {
 	Number int    `json:"number"`
 	URL    string `json:"url"`
 }
 
-// TicketService はチケット管理サービスの抽象です。
+// TicketService abstracts a ticket system.
 type TicketService interface {
-	// CreateIssue は Issue を作成します。既に存在する場合(idempotency key 一致)は既存を返します。
+	// CreateIssue creates an issue, returning the existing one when the dedup key matches.
 	CreateIssue(ctx context.Context, req CreateIssueRequest) (*Ticket, error)
-	// AddComment は Issue にコメントを追加します。dedupKey が同じものは再送されません。
+	// AddComment adds a comment; the same dedupKey is not posted twice.
 	AddComment(ctx context.Context, owner, repo string, number int, body, dedupKey string) error
-	// SetLabels は Issue のラベルを設定します(無ければ作成)。
+	// SetLabels sets the issue labels, creating them if needed.
 	SetLabels(ctx context.Context, owner, repo string, number int, labels []string) error
-	// CloseIssue は Issue をクローズします。
+	// CloseIssue closes the issue.
 	CloseIssue(ctx context.Context, owner, repo string, number int) error
-	// Ping は接続確認を行います。
+	// Ping checks connectivity.
 	Ping(ctx context.Context) error
 }
 
-// CreateIssueRequest は Issue 作成内容です。
+// CreateIssueRequest describes an issue to create.
 type CreateIssueRequest struct {
 	Owner    string
 	Repo     string
@@ -39,10 +39,10 @@ type CreateIssueRequest struct {
 	DedupKey string
 }
 
-// ErrUnsupported は未対応操作を表します。
+// ErrUnsupported indicates an unsupported operation.
 var ErrUnsupported = errors.New("gitea: unsupported operation")
 
-// OutboxAction は Gitea 同期操作の種類です。
+// OutboxAction is the kind of Gitea sync operation.
 type OutboxAction string
 
 const (
@@ -52,7 +52,7 @@ const (
 	ActionCloseIssue  OutboxAction = "close_issue"
 )
 
-// IssueTitle は Issue タイトルを生成します(設計書 §10)。
+// IssueTitle renders the issue title.
 func IssueTitle(t *model.Task) string {
 	prefix := ""
 	if t.Source.System != "" && t.Source.WorkItemID != "" {

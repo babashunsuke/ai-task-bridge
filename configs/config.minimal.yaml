@@ -1,32 +1,32 @@
-# AI Task Bridge 最小構成サンプル
+# AI Task Bridge - minimal configuration example
 #
-# 必須項目だけを書いた最短の設定です。これだけで動作します。
-# 残りの調整項目は configs/config.yaml.example を参照してください
-# (すべて既定値があるため、書かなければ既定値が使われます)。
+# The shortest working configuration. This is enough to run the server.
+# See configs/config.yaml.example for every available option
+# (all of them have defaults, so anything omitted uses its default).
 #
-# 配置先の例: /etc/ai-task-bridge/config.yaml
+# Typical install location: /etc/ai-task-bridge/config.yaml
 
 server:
-  listen: "127.0.0.1:8140"            # 必須: 待ち受けアドレス(8080 等は衝突しやすいので 8140 を既定に)
+  listen: "127.0.0.1:8140"            # required: listen address (8140 avoids clashes with 8080 etc.)
 
 database:
-  path: "/var/lib/ai-task-bridge/bridge.db"   # 必須: SQLite ファイル
+  path: "/var/lib/ai-task-bridge/bridge.db"   # required: SQLite file
 
 storage:
-  root: "/srv/ai-task-exchange"       # 必須: 成果物の保存領域(絶対パス)
+  root: "/srv/ai-task-exchange"       # required: artifact storage (absolute path)
 
-# Gitea 連携を無効にする場合(可視化なしで動作します)
+# Set to false to run without Gitea (no issue mirroring).
 gitea:
   enabled: false
 
-# プロジェクトは1つ以上定義してください。
+# Define at least one project.
 #
-# "project"(key) は AI Task Bridge 内部の識別子で、Gitea には存在しません。
-# 1つのプロジェクトは複数のリポジトリ(repositories)を持てます。
-#   primary: true のリポジトリが Issue の既定の登録先です(各プロジェクトに1つ)。
-#   task_types を指定すると、その作業種別はそのリポジトリへ振り分けられます。
+# "project" (key) is an AI Task Bridge concept; Gitea has no such thing.
+# One project can have several repositories:
+#   the repository marked primary: true receives issues by default (exactly one per project).
+#   task_types routes tasks of those types to that repository.
 #
-# gitea.enabled=false の間は repositories を省略できます。
+# While gitea.enabled=false, repositories may be omitted.
 projects:
   - key: sample-product
     name: "Sample Product"

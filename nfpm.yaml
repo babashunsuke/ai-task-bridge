@@ -1,10 +1,10 @@
-# nfpm 設定: Debian(.deb) パッケージ生成
+# nfpm configuration: build a Debian (.deb) package
 # vim: set ts=2 sw=2 tw=0 fo=cnqoj
 #
-# ビルド: make deb
-# 生成物: dist/ai-task-bridge_<version>_amd64.deb
+# Build with: make deb
+# Output: dist/ai-task-bridge_<version>_amd64.deb
 #
-# 変数 VERSION は `make deb` が環境変数で上書きします。
+# `make deb` passes VERSION and friends as environment variables.
 
 name: "ai-task-bridge"
 arch: "amd64"
@@ -15,8 +15,8 @@ priority: "optional"
 maintainer: "${MAINTAINER}"
 description: |
   AI Task Bridge
-  AI エージェント間の作業依頼・情報交換・成果物受け渡しを行う MCP サーバ。
-  タスク状態は SQLite で管理し、Gitea Issue として可視化します。
+  MCP server for work requests, information exchange, and artifact hand-off between AI agents.
+  Task state is kept in SQLite and mirrored to Gitea issues.
 vendor: "${VENDOR}"
 homepage: "${HOMEPAGE}"
 license: "MIT"
@@ -27,7 +27,7 @@ recommends:
   - caddy
 
 contents:
-  # 実行ファイル
+  # Binaries
   - src: ./bin/ai-task-bridge
     dst: /usr/bin/ai-task-bridge
     file_info:
@@ -37,15 +37,15 @@ contents:
     file_info:
       mode: 0755
 
-  # systemd ユニット(nfpm が daemon-reload を自動実行)
+  # systemd unit (nfpm runs daemon-reload automatically)
   - src: ./deploy/systemd/ai-task-bridge.service
     dst: /lib/systemd/system/ai-task-bridge.service
     file_info:
       mode: 0644
 
-  # 設定テンプレートは doc 側にのみ同梱する。
-  # /etc/ai-task-bridge/config.yaml は postinst が「存在しないときだけ」生成し、
-  # 以後アップグレードで絶対に上書きしない(conffile ではなくなります)。
+  # Configuration templates ship only under doc/.
+  # /etc/ai-task-bridge/config.yaml is created by postinst only when absent,
+  # and is never overwritten on upgrade (it is not a dpkg conffile).
   - src: ./configs/config.yaml.example
     dst: /usr/share/doc/ai-task-bridge/examples/config.yaml.example
     file_info:
@@ -55,7 +55,7 @@ contents:
     file_info:
       mode: 0644
 
-  # ドキュメント
+  # Documentation
   - src: ./README.md
     dst: /usr/share/doc/ai-task-bridge/README.md
     file_info:
@@ -72,7 +72,7 @@ contents:
     file_info:
       mode: 0644
 
-  # ランタイム用ディレクトリ
+  # Runtime directories
   - dst: /var/lib/ai-task-bridge
     type: dir
     file_info:

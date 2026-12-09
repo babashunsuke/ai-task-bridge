@@ -1,6 +1,6 @@
-// Package migrations は SQLite マイグレーション SQL を埋め込みます。
-// SQL ファイルはリポジトリ直下の migrations/ に置く方針(設計書 §16)のため、
-// 埋め込み専用の小さなパッケージをこのディレクトリに置いています。
+// Package migrations embeds the SQLite migration SQL files.
+// The SQL files live in migrations/ at the repository root,
+// so this small package exists only to embed them.
 package migrations
 
 import "embed"

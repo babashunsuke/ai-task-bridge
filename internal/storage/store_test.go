@@ -26,26 +26,26 @@ func TestWriteAndVerifyArtifact(t *testing.T) {
 	}
 	want := "sample-product/TASK-000001/run-001/logs/test.log"
 	if filepath.ToSlash(rel) != want {
-		t.Fatalf("パスが想定と異なります: %s", rel)
+		t.Fatalf("unexpected path: %s", rel)
 	}
 	if _, err := os.Stat(abs); err != nil {
-		t.Fatalf("ファイルが作成されていません: %v", err)
+		t.Fatalf("the file was not created: %v", err)
 	}
 	size, sum, err := s.VerifyRegistered(rel)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if size != 5 {
-		t.Fatalf("サイズが不正です: %d", size)
+		t.Fatalf("unexpected size: %d", size)
 	}
 	// sha256("hello")
 	const wantSum = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
 	if sum != wantSum {
-		t.Fatalf("SHA-256 が不正です: %s", sum)
+		t.Fatalf("invalid SHA-256: %s", sum)
 	}
 	data, err := s.ReadArtifact(rel)
 	if err != nil || string(data) != "hello" {
-		t.Fatalf("読み出しに失敗しました: %v %q", err, data)
+		t.Fatalf("read failed: %v %q", err, data)
 	}
 }
 
@@ -59,23 +59,23 @@ func TestRejectPathTraversal(t *testing.T) {
 	}
 	for _, c := range cases {
 		if _, _, err := s.VerifyRegistered(c); err == nil {
-			t.Fatalf("パス %q が拒否されていません", c)
+			t.Fatalf("path %q was not rejected", c)
 		}
 		if _, err := s.ReadArtifact(c); err == nil {
-			t.Fatalf("読み出しパス %q が拒否されていません", c)
+			t.Fatalf("read path %q was not rejected", c)
 		}
 	}
 	if _, _, err := s.WriteArtifact("sample-product", "TASK-000001", 1, "logs", "../evil.log", []byte("x")); err == nil {
-		t.Fatal("filename にパスが含まれる場合が拒否されていません")
+		t.Fatal("a filename containing a path was not rejected")
 	}
 	if _, _, err := s.WriteArtifact("sample-product", "TASK-000001", 1, "../logs", "a.log", []byte("x")); err == nil {
-		t.Fatal("category が拒否されていません")
+		t.Fatal("the category was not rejected")
 	}
 	if _, _, err := s.WriteArtifact("../evil", "TASK-000001", 1, "logs", "a.log", []byte("x")); err == nil {
-		t.Fatal("project 名のトラバーサルが拒否されていません")
+		t.Fatal("project name traversal was not rejected")
 	}
 	if _, _, err := s.WriteArtifact("sample-product", "../../evil", 1, "logs", "a.log", []byte("x")); err == nil {
-		t.Fatal("task_id のトラバーサルが拒否されていません")
+		t.Fatal("task_id traversal was not rejected")
 	}
 }
 
@@ -89,20 +89,20 @@ func TestRejectSymlinkEscape(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// 保存領域内に外部を指すシンボリックリンクを作る
+	// create a symlink inside the storage root pointing outside
 	linkPath := filepath.Join(root, "sample-product")
 	if err := os.MkdirAll(filepath.Dir(linkPath), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outside, linkPath); err != nil {
-		t.Skip("シンボリックリンクを作成できません: ", err)
+		t.Skip("cannot create a symbolic link: ", err)
 	}
 	if _, _, err := s.VerifyRegistered("sample-product/secret.txt"); err == nil {
-		t.Fatal("シンボリックリンク経由の脱出が拒否されていません")
+		t.Fatal("an escape through a symlink was not rejected")
 	}
-	// シンボリックリンクそのものの読み出しも拒否する
+	// reading through the symlink itself is also rejected
 	if _, err := s.ReadArtifact("sample-product/secret.txt"); err == nil {
-		t.Fatal("シンボリックリンク経由の読み出しが許可されています")
+		t.Fatal("reading through a symlink was allowed")
 	}
 }
 
@@ -114,53 +114,53 @@ func TestFileSizeLimit(t *testing.T) {
 	_, _, err = s.WriteArtifact("sample-product", "TASK-000001", 1, "logs", "big.log",
 		[]byte("0123456789012345678901234567890"))
 	if err == nil {
-		t.Fatal("サイズ上限超過が拒否されていません")
+		t.Fatal("an oversize file was not rejected")
 	}
 	be := bridgeerr.As(err)
 	if be.Code != bridgeerr.CodeFileTooLarge {
-		t.Fatalf("エラーコードが想定外です: %s", be.Code)
+		t.Fatalf("unexpected error code: %s", be.Code)
 	}
 }
 
-// TestUploadLimitIsEnforced は MCP 経由(upload_artifact)の上限が
-// max_file_bytes より厳しく効くことを確認します。
+// TestUploadLimitIsEnforced verifies that the limit for uploads over MCP
+// is enforced more strictly than max_file_bytes.
 func TestUploadLimitIsEnforced(t *testing.T) {
 	s, err := storage.New(storage.Options{
 		Root:           t.TempDir(),
-		MaxFileBytes:   1 << 20, // 1MiB (register_artifact 用)
-		MaxUploadBytes: 16,      // MCP 経由は 16 bytes まで
+		MaxFileBytes:   1 << 20, // 1MiB (for register_artifact)
+		MaxUploadBytes: 16,      // uploads over MCP are limited to 16 bytes
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := s.UploadLimit(); got != 16 {
-		t.Fatalf("アップロード上限が想定外です: %d", got)
+		t.Fatalf("unexpected upload limit: %d", got)
 	}
-	// 16 bytes は通る
+	// 16 bytes is accepted
 	if _, _, err := s.WriteArtifact("sample-product", "TASK-000001", 1, "logs", "ok.log",
 		[]byte("0123456789abcdef")); err != nil {
-		t.Fatalf("上限内のアップロードが失敗しました: %v", err)
+		t.Fatalf("an upload within the limit failed: %v", err)
 	}
-	// 17 bytes は拒否される
+	// 17 bytes is rejected
 	_, _, err = s.WriteArtifact("sample-product", "TASK-000001", 1, "logs", "big.log",
 		[]byte("0123456789abcdefg"))
 	if err == nil {
-		t.Fatal("上限超過のアップロードが受理されました")
+		t.Fatal("an upload over the limit was accepted")
 	}
 	be := bridgeerr.As(err)
 	if be.Code != bridgeerr.CodeFileTooLarge {
-		t.Fatalf("エラーコードが想定外です: %s", be.Code)
+		t.Fatalf("unexpected error code: %s", be.Code)
 	}
 }
 
-// TestUploadLimitFallsBackToMaxFile は max_upload_bytes 未設定時に
-// max_file_bytes が上限として使われることを確認します。
+// TestUploadLimitFallsBackToMaxFile verifies that when max_upload_bytes is unset
+// max_file_bytes is used as the limit.
 func TestUploadLimitFallsBackToMaxFile(t *testing.T) {
 	s, err := storage.New(storage.Options{Root: t.TempDir(), MaxFileBytes: 32})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := s.UploadLimit(); got != 32 {
-		t.Fatalf("フォールバック上限が想定外です: %d", got)
+		t.Fatalf("unexpected fallback limit: %d", got)
 	}
 }

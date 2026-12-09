@@ -1,95 +1,96 @@
-# AI Task Bridge 設定ファイル サンプル(全項目版)
+# AI Task Bridge - full configuration example
 #
-# ★ 最短で動かしたい場合は configs/config.minimal.yaml を使ってください。
-#   本ファイルは「すべての調整項目」を載せたリファレンスです。
+# For the shortest working configuration, see configs/config.minimal.yaml.
+# This file documents every available option.
 #
-# 各セクションの見出しに [必須] / [任意] を明記しています。
-# [任意] の項目はすべて既定値があるため、書かなければ既定値で動作します。
-# 実際に書く必要があるのは server.listen / database.path / storage.root と projects だけです。
+# Section headings are marked [required] or [optional]. Every [optional] option
+# has a default, so omitting it is fine. In practice you only need to set
+# server.listen, database.path, storage.root, and at least one project.
 #
-# 秘密情報そのものは書かないこと。Credentials の名前だけを指定する。
-# 配置先の例: /etc/ai-task-bridge/config.yaml
+# Never store secrets here: reference credential names only.
+# Typical install location: /etc/ai-task-bridge/config.yaml
 
-# [必須] 待ち受けとエンドポイント
+# [required] Listen address and endpoints
 server:
-  # 待ち受けアドレス。リバースプロキシの背後で使う場合は 127.0.0.1 に限定する。
-  # 既定は 8140。8080 / 8081 / 8091 / 8443 / 9090 などは他の用途で使われやすいため避けている。
-  # 環境に合わせて必ず空きポートを確認すること: ss -tln | grep -E ':(8140|8080)'
-  listen: "127.0.0.1:8140"        # 必須
+  # Listen address. Behind a reverse proxy, restrict this to 127.0.0.1.
+  # The default is 8140: 8080 / 8081 / 8091 / 8443 / 9090 are commonly taken.
+  # Always verify the port is free: ss -tln | grep -E ':(8140|8080)'
+  listen: "127.0.0.1:8140"        # required
   mcp_path: "/mcp"
   health_path: "/healthz"
   read_timeout_seconds: 30
   write_timeout_seconds: 120
   max_request_body_bytes: 8388608   # 8MiB
 
-# [必須] SQLite の保存先
-#   database.path は必須、他はありません。
+# [required] SQLite location
+#   database.path is the only required entry.
 database:
-  path: "/var/lib/ai-task-bridge/bridge.db"   # 必須
+  path: "/var/lib/ai-task-bridge/bridge.db"   # required
 
-# [必須] 共通ストレージ(成果物)
-#   storage.root は必須、上限値は任意(既定値あり)。
+# [required] Shared storage for artifacts
+#   storage.root is required; the limits are optional (with defaults).
 storage:
-  root: "/srv/ai-task-exchange"     # 必須(絶対パス)
-  max_file_bytes: 1073741824        # 1GiB (1ファイル上限)
-  max_upload_bytes: 1048576         # 1MiB (MCP 経由で送れる上限)
-  max_total_bytes: 107374182400     # 100GiB (ストレージ全体の上限, 0 で無制限)
+  root: "/srv/ai-task-exchange"     # required (absolute path)
+  max_file_bytes: 1073741824        # 1GiB per file
+  max_upload_bytes: 1048576         # 1MiB for uploads over MCP
+  max_total_bytes: 107374182400     # 100GiB total; 0 means unlimited
 
-# [任意] Gitea 連携(既定: 無効)
-#   enabled=true のとき url が必要です。
+# [optional] Gitea integration (disabled by default)
+#   url is required when enabled=true.
 gitea:
   enabled: true
   url: "http://gitea.example.internal:3000"
-  # トークンの「名前」を指定します。トークン本体は設定ファイルに書きません。
+  # Name of the token credential. The token itself is never written here.
   #
-  # 供給方法(systemd を使う場合):
-  #   1) トークンを暗号化して Credential として登録する
+  # How it is supplied (with systemd):
+  #   1) encrypt the token and register it as a credential
   #        echo -n '<TOKEN>' | sudo systemd-creds encrypt --name=gitea_token \
   #          --with-key=host+tpm2 /dev/stdin /etc/credstore.encrypted/gitea_token
-  #   2) systemd が復号して /run/credentials/<unit>/ に置き、
-  #      環境変数 CREDENTIALS_DIRECTORY を自動で設定する(手動設定は不要)
-  #   3) サーバは $CREDENTIALS_DIRECTORY/<ここで指定した名前> を読む
+  #   2) systemd decrypts it into /run/credentials/<unit>/ and sets
+  #      CREDENTIALS_DIRECTORY automatically (no manual setting needed)
+  #   3) the server reads $CREDENTIALS_DIRECTORY/<the name configured here>
   #
-  # 開発時(systemd を使わない)のみ、環境変数 AI_TASK_BRIDGE_GITEA_TOKEN で渡せます。
+  # For development only (without systemd), set AI_TASK_BRIDGE_GITEA_TOKEN.
   token_credential: "gitea_token"
   sync_interval_seconds: 30
   max_attempts: 20
   timeout_seconds: 15
 
-# [必須] プロジェクト定義(1件以上)
+# [required] Projects (at least one)
 #
-#   "project" は AI Task Bridge 内部の概念で、Gitea には存在しません。
-#   1つのプロジェクト(製品)は複数のリポジトリを持てます。
+#   "project" is an AI Task Bridge concept; Gitea has no such thing.
+#   One project (product) can span several repositories.
 #
 #     projects[]
-#       ├─ key          : ブリッジ内部の識別子(submit_task の project 引数)
-#       └─ repositories : この製品がまたがる Gitea リポジトリ群
-#             ├─ primary: true のもの … Issue の既定の登録先(各プロジェクトに1つ)
-#             └─ task_types: [...] を指定すると、その作業種別はこのリポジトリへ登録
+#       |- key          : internal identifier (the project argument of submit_task)
+#       \- repositories : the Gitea repositories this product spans
+#             |- primary: true   -> the default issue target (exactly one per project)
+#             \- task_types: [...] -> tasks of these types go to this repository
 #
-#   どのリポジトリに Issue を作るか:
-#     1) task_types に一致する作業種別があれば、そのリポジトリ
-#     2) 無ければ primary: true のリポジトリ
+#   Choosing the issue target:
+#     1) a repository whose task_types contains the task type
+#     2) otherwise the repository marked primary: true
 #
-#   project(key) の使われ方(すべてブリッジ内部):
-#     - submit_task の project 引数
-#     - エージェントの担当範囲(認可)
-#     - 共通ストレージのディレクトリ分離: <storage.root>/<key>/TASK-xxxxxx/run-NNN/
-#     - どの Gitea リポジトリに Issue を作るかの解決(repositories[])
-#   Gitea API に送るのは owner / repo / number / title / body / labels のみ、
-#   project という値は送られません。gitea.enabled=false でも project は成立します。
+#   Where project (key) is used (all inside the bridge):
+#     - the project argument of submit_task and other tools
+#     - the agent scope for authorization
+#     - storage separation: <storage.root>/<key>/TASK-xxxxxx/run-NNN/
+#     - resolving which Gitea repository receives the issue (repositories[])
+#   The Gitea API only receives owner / repo / number / title / body / labels;
+#   the project value itself is never sent. project still works with
+#   gitea.enabled=false.
 #
-#   各フィールド:
-#     key            必須。ブリッジ内部の識別子。
-#     name           表示名(任意)。
-#     description    説明(任意)。
-#     repositories[] 1件以上。owner / repo が必須。
-#                    primary: true をちょうど1つ指定する。
-#                    task_types は任意(指定すると作業種別で振り分け)。
+#   Fields:
+#     key            required. Internal identifier.
+#     name           display name (optional).
+#     description    free-form description (optional).
+#     repositories[] one or more. owner and repo are required.
+#                    Exactly one must set primary: true.
+#                    task_types is optional (routes by task type).
 projects:
   - key: sample-product
     name: "Sample Product"
-    description: "本体・ドライバ・ツールの3リポジトリにまたがる製品の例"
+    description: "A product spanning three repositories (core, driver, tools)"
     repositories:
       - owner: example-org
         repo: sample-product
@@ -115,51 +116,51 @@ projects:
         repo: development-tools
         primary: true
 
-# [任意] リースと同時実行の制御(すべて既定値あり)
+# [optional] Leases and concurrency (all have defaults)
 lease:
-  duration_seconds: 900             # リース有効期間
-  heartbeat_interval_seconds: 60    # 推奨ハートビート間隔
-  reap_interval_seconds: 60         # 期限切れリースの回収間隔
-  max_retries: 3                    # タスクごとの再試行上限
-  max_concurrent_per_agent: 4       # 1エージェントの同時実行上限
+  duration_seconds: 900             # lease duration
+  heartbeat_interval_seconds: 60    # recommended heartbeat interval
+  reap_interval_seconds: 60         # how often expired leases are reaped
+  max_retries: 3                    # retry limit per task
+  max_concurrent_per_agent: 4       # concurrent tasks per agent
 
-# [任意] Gitea 同期の再試行(すべて既定値あり)
+# [optional] Gitea sync retries (all have defaults)
 retry:
   gitea_initial_backoff_seconds: 10
   gitea_max_backoff_seconds: 1800
 
-# [任意] ログ出力(既定: info / json)
+# [optional] Logging (default: info / json)
 log:
   level: "info"                     # debug/info/warn/error
   format: "json"                    # json/text
 
-# [任意] データ保持と自動クリーンアップ(既定: 無効)
+# [optional] Retention and automatic cleanup (disabled by default)
 #
-#   削除の対象になるのは「次のすべてを満たす」タスクだけです(安全装置):
-#     - status が completed
-#     - 元システムへの反映済み(acknowledge_result 済み)
-#     - 未レビュー(pending)や修正依頼中(revision-requested)の結果を持たない
-#     - updated_at が completed_task_days より古い
-#   進行中・未レビュー・ADO 未反映のタスクは絶対に削除しません。
-#   削除するのは成果物の実ファイルとメタデータで、タスク・結果・コメントは残ります。
-#   category: input の成果物は対象外です(再現に必要な入力のため)。
+#   Only tasks that satisfy ALL of the following are deleted (safety guards):
+#     - status is completed
+#     - acknowledged to the source system (acknowledge_result was called)
+#     - no pending or revision-requested results
+#     - updated_at is older than completed_task_days
+#   Tasks that are in progress, unreviewed, or not yet acknowledged are never
+#   deleted. Only artifact files and metadata are removed; tasks, results, and
+#   comments are kept. Artifacts with category: input are excluded.
 #
-#   手動実行(事前確認できるのでこちらを推奨):
-#     ai-task-bridge-cli cleanup             # 対象の表示のみ(既定)
-#     ai-task-bridge-cli cleanup --apply     # 実際に削除
+#   Manual run (recommended, because you can preview it):
+#     ai-task-bridge-cli cleanup             # show targets only (default)
+#     ai-task-bridge-cli cleanup --apply     # actually delete
 retention:
-  enabled: false                    # true で日次自動実行(誤削除が怖い場合は false のまま手動)
-  run_at: "03:00"                   # 日次実行時刻(HH:MM, サーバのローカル時刻)
-  completed_task_days: 365          # 反映済みの完了タスクを何日後に掃除するか
-  audit_days: 365                   # 監査ログの保持日数(0 で削除しない)
-  # backup_dir は `ai-task-bridge-cli backup` の既定の出力先として実際に使われます。
+  enabled: false                    # true enables the daily run; leave false for manual use
+  run_at: "03:00"                   # daily run time (HH:MM, server local time)
+  completed_task_days: 365          # delete artifacts of acknowledged tasks after N days
+  audit_days: 365                   # audit log retention in days (0 keeps them)
+  # backup_dir is the default output directory of `ai-task-bridge-cli backup`.
   backup_dir: "/var/backups/ai-task-bridge"
 
-# 認証情報(クライアントの API トークン)は SQLite の agents テーブルに
-# SHA-256 で保存されます。設定ファイルには書きません。
-# 発行: sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml agent add ...
+# Client API tokens are stored in the agents table of SQLite as SHA-256 hashes.
+# They are never written to this file. To issue one:
+#   sudo ai-task-bridge-cli --config /etc/ai-task-bridge/config.yaml agent add ...
 
-# [任意] 入力長とページネーションの上限(既定値あり)
+# [optional] Input length and pagination limits (all have defaults)
 limits:
   max_title_length: 300
   max_description_length: 100000

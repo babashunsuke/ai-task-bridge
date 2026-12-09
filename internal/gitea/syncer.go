@@ -12,14 +12,14 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/model"
 )
 
-// ProjectResolver はプロジェクトキーから Gitea リポジトリを解決します。
+// ProjectResolver maps a project key (and task type) to a Gitea repository.
 type ProjectResolver interface {
 	GiteaTarget(project, taskType string) (owner, repo string, ok bool)
 }
 
-// Syncer は Gitea 同期アウトボックスを処理します。
-// SQLite が正本で、Gitea への書き込みはすべてここを経由するため、
-// 同期失敗時もタスク情報は失われない。
+// Syncer processes the Gitea sync outbox.
+// SQLite is the source of truth and every write to Gitea goes through here,
+// so task data is never lost when syncing fails.
 type Syncer struct {
 	db             *sql.DB
 	svc            TicketService
@@ -31,7 +31,7 @@ type Syncer struct {
 	now            func() time.Time
 }
 
-// SyncerOptions は Syncer の設定です。
+// SyncerOptions configures a Syncer.
 type SyncerOptions struct {
 	MaxAttempts    int
 	InitialBackoff time.Duration
@@ -40,7 +40,7 @@ type SyncerOptions struct {
 	Now            func() time.Time
 }
 
-// NewSyncer は Syncer を生成します。svc が nil の場合は何もしません(無効時)。
+// NewSyncer creates a Syncer. A nil svc disables syncing.
 func NewSyncer(db *sql.DB, svc TicketService, resolver ProjectResolver, opt SyncerOptions) *Syncer {
 	if opt.MaxAttempts <= 0 {
 		opt.MaxAttempts = 20
@@ -62,12 +62,12 @@ func NewSyncer(db *sql.DB, svc TicketService, resolver ProjectResolver, opt Sync
 		maxBackoff: opt.MaxBackoff, now: opt.Now}
 }
 
-// Enabled は同期が有効かを返します。
+// Enabled reports whether syncing is active.
 func (s *Syncer) Enabled() bool { return s.svc != nil }
 
 func fmtTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
-// enqueue はアウトボックスに登録します。dedup_key が同じものは二重登録しません。
+// enqueue adds an outbox entry; the same dedup_key is never queued twice.
 func (s *Syncer) enqueue(ctx context.Context, taskID string, action OutboxAction, payload any, dedupKey string) error {
 	if s.svc == nil {
 		return nil
@@ -85,7 +85,7 @@ func (s *Syncer) enqueue(ctx context.Context, taskID string, action OutboxAction
 	return err
 }
 
-// issueDedupKey は Issue 作成の重複防止キーです。
+// issueDedupKey is the deduplication key for issue creation.
 func issueDedupKey(taskID string) string { return "issue:" + taskID }
 
 func (s *Syncer) target(t *model.Task) (owner, repo string, ok bool) {
@@ -98,7 +98,7 @@ func (s *Syncer) target(t *model.Task) (owner, repo string, ok bool) {
 	return "", "", false
 }
 
-// EnqueueTaskCreated は Issue 作成を予約します。
+// EnqueueTaskCreated queues issue creation.
 func (s *Syncer) EnqueueTaskCreated(ctx context.Context, t *model.Task) error {
 	owner, repo, ok := s.target(t)
 	if !ok {
@@ -111,7 +111,7 @@ func (s *Syncer) EnqueueTaskCreated(ctx context.Context, t *model.Task) error {
 	return s.enqueue(ctx, t.TaskID, ActionCreateIssue, payload, issueDedupKey(t.TaskID))
 }
 
-// EnqueueComment はコメント同期を予約します。
+// EnqueueComment queues a comment sync.
 func (s *Syncer) EnqueueComment(ctx context.Context, t *model.Task, c *model.Comment) error {
 	if t.GiteaIssueNumber == nil {
 		return nil
@@ -125,7 +125,7 @@ func (s *Syncer) EnqueueComment(ctx context.Context, t *model.Task, c *model.Com
 		fmt.Sprintf("comment:%s:%d", t.TaskID, c.ID))
 }
 
-// EnqueueStatus は状態ラベル更新・コメントを予約します。
+// EnqueueStatus queues a label/comment update.
 func (s *Syncer) EnqueueStatus(ctx context.Context, t *model.Task, note string) error {
 	if t.GiteaIssueNumber == nil {
 		return nil
@@ -136,7 +136,7 @@ func (s *Syncer) EnqueueStatus(ctx context.Context, t *model.Task, note string) 
 		"labels": labels, "close": t.Status == model.StatusCompleted,
 		"note": note, "status": string(t.Status),
 	}
-	// 状態が変わるたびに新しいキーを作る(同じ状態の重複は防ぐ)。
+	// A new key per state change, so repeats of the same state are deduplicated.
 	key := fmt.Sprintf("status:%s:%s:%d", t.TaskID, t.Status, t.UpdatedAt.UnixNano())
 	return s.enqueue(ctx, t.TaskID, ActionLabels, payload, key)
 }
@@ -149,7 +149,7 @@ type outboxRow struct {
 	Attempts int
 }
 
-// ProcessPending は期限の来たアウトボックス項目を処理します。
+// ProcessPending processes outbox entries that are due.
 func (s *Syncer) ProcessPending(ctx context.Context, limit int) (int, int, error) {
 	if s.svc == nil {
 		return 0, 0, nil
@@ -207,9 +207,9 @@ func (s *Syncer) recordFailure(ctx context.Context, it outboxRow, cause error) {
 		next_attempt_at=?, updated_at=? WHERE id=?`,
 		status, attempts, truncate(cause.Error(), 1000), next, fmtTime(s.now()), it.ID)
 	if err != nil {
-		s.logger.Error("gitea_outbox の更新に失敗しました", "id", it.ID, "error", err)
+		s.logger.Error("failed to update gitea_outbox", "id", it.ID, "error", err)
 	}
-	s.logger.Warn("Gitea 同期に失敗しました(再試行します)",
+	s.logger.Warn("Gitea sync failed; will retry",
 		"outbox_id", it.ID, "task_id", it.TaskID, "action", it.Action,
 		"attempts", attempts, "status", status, "error", cause.Error())
 }
@@ -235,7 +235,7 @@ func (s *Syncer) processOne(ctx context.Context, it outboxRow) error {
 		Note   string   `json:"note"`
 	}
 	if err := json.Unmarshal([]byte(it.Payload), &p); err != nil {
-		return fmt.Errorf("payload を解析できません: %w", err)
+		return fmt.Errorf("cannot parse payload: %w", err)
 	}
 	switch OutboxAction(it.Action) {
 	case ActionCreateIssue:
@@ -257,7 +257,7 @@ func (s *Syncer) processOne(ctx context.Context, it outboxRow) error {
 			return err
 		}
 		if p.Note != "" {
-			body := fmt.Sprintf("**状態更新**: `%s`\n\n%s", p.Status, p.Note)
+			body := fmt.Sprintf("**Status update**: `%s`\n\n%s", p.Status, p.Note)
 			key := fmt.Sprintf("state-note:%s:%s", it.TaskID, p.Status)
 			if err := s.svc.AddComment(ctx, p.Owner, p.Repo, p.Number, body, key); err != nil {
 				return err
@@ -270,11 +270,11 @@ func (s *Syncer) processOne(ctx context.Context, it outboxRow) error {
 	case ActionCloseIssue:
 		return s.svc.CloseIssue(ctx, p.Owner, p.Repo, p.Number)
 	default:
-		return fmt.Errorf("未対応の action です: %s", it.Action)
+		return fmt.Errorf("unsupported action: %s", it.Action)
 	}
 }
 
-// PendingCount は未処理のアウトボックス件数を返します。
+// PendingCount returns the number of pending/failed outbox entries.
 func (s *Syncer) PendingCount(ctx context.Context) (pending, failed int, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END),0),
@@ -283,7 +283,7 @@ func (s *Syncer) PendingCount(ctx context.Context) (pending, failed int, err err
 	return
 }
 
-// ResyncTask は指定タスクの失敗したアウトボックス項目を pending に戻します。
+// ResyncTask returns failed outbox entries to pending.
 func (s *Syncer) ResyncTask(ctx context.Context, taskID string) (int64, error) {
 	q := `UPDATE gitea_outbox SET status='pending', attempts=0, next_attempt_at=?, updated_at=?`
 	args := []any{fmtTime(s.now()), fmtTime(s.now())}
@@ -300,7 +300,7 @@ func (s *Syncer) ResyncTask(ctx context.Context, taskID string) (int64, error) {
 	return res.RowsAffected()
 }
 
-// ListErrors は直近の同期エラーを返します。
+// ListErrors returns recent sync errors.
 func (s *Syncer) ListErrors(ctx context.Context, limit int) ([]map[string]any, error) {
 	if limit <= 0 {
 		limit = 20
@@ -328,92 +328,92 @@ func (s *Syncer) ListErrors(ctx context.Context, limit int) ([]map[string]any, e
 	return out, rows.Err()
 }
 
-// IssueBody は Issue 本文を生成します(設計書 §10)。
+// IssueBody renders the issue body.
 func IssueBody(t *model.Task) string {
 	var b strings.Builder
 	b.WriteString("<!-- TASK-ID: " + t.TaskID + " -->\n")
-	b.WriteString("> この Issue は AI Task Bridge が自動作成しました。\n")
-	b.WriteString("> **状態の正本は AI Task Bridge (SQLite) です。本 Issue やラベルの直接変更はタスク状態に反映されません。**\n\n")
-	b.WriteString("## タスク情報\n\n")
-	b.WriteString("| 項目 | 値 |\n|---|---|\n")
+	b.WriteString("> This issue was created automatically by AI Task Bridge.\n")
+	b.WriteString("> **The source of truth is AI Task Bridge (SQLite). Editing this issue or its labels directly does not change task state.**\n\n")
+	b.WriteString("## Task information\n\n")
+	b.WriteString("| Field | Value |\n|---|---|\n")
 	row := func(k, v string) {
 		if v == "" {
 			return
 		}
 		b.WriteString("| " + k + " | " + strings.ReplaceAll(v, "|", "\\|") + " |\n")
 	}
-	row("内部タスクID", t.TaskID)
-	row("プロジェクト", t.Project)
-	row("作業種別", t.TaskType)
-	row("優先度", string(t.Priority))
-	row("依頼元", t.Requester)
+	row("Internal task ID", t.TaskID)
+	row("Project", t.Project)
+	row("Task type", t.TaskType)
+	row("Priority", string(t.Priority))
+	row("Requester", t.Requester)
 	if t.Source.WorkItemID != "" {
-		row("元ワークアイテム", fmt.Sprintf("%s#%s (%s)", t.Source.System, t.Source.WorkItemID, t.Source.WorkItemType))
+		row("Source work item", fmt.Sprintf("%s#%s (%s)", t.Source.System, t.Source.WorkItemID, t.Source.WorkItemType))
 	}
-	row("リビジョン", t.Source.Revision)
+	row("Revision", t.Source.Revision)
 	row("Organization", t.Source.Organization)
 	row("Source Project", t.Source.Project)
 	if t.Repository != "" {
-		row("対象リポジトリ", t.Repository)
+		row("Target repository", t.Repository)
 	}
 	if t.GitRef != "" {
-		row("対象ブランチ/タグ", t.GitRef)
+		row("Target branch/tag", t.GitRef)
 	}
 	if t.GitCommit != "" {
-		row("対象コミット", t.GitCommit)
+		row("Target commit", t.GitCommit)
 	}
-	b.WriteString("\n## 作業依頼内容\n\n")
+	b.WriteString("\n## Request\n\n")
 	b.WriteString(t.Description + "\n")
 	if len(t.RelatedItems) > 0 {
-		b.WriteString("\n## 関連ワークアイテム\n\n")
+		b.WriteString("\n## Related work items\n\n")
 		for _, r := range t.RelatedItems {
 			b.WriteString(fmt.Sprintf("- **%s** (%s) %s\n", r.ID, r.Relation, r.Title))
 			if r.Body != "" {
 				b.WriteString("  > " + strings.ReplaceAll(r.Body, "\n", "\n  > ") + "\n")
 			}
 			for _, c := range r.Comments {
-				b.WriteString("  - コメント: " + c + "\n")
+				b.WriteString("  - Comment: " + c + "\n")
 			}
 		}
 	}
 	if len(t.RequestedActions) > 0 {
-		b.WriteString("\n## 要求する作業\n\n")
+		b.WriteString("\n## Requested actions\n\n")
 		for _, a := range t.RequestedActions {
 			b.WriteString("- " + a + "\n")
 		}
 	}
-	b.WriteString("\n## 作業条件・制約\n\n")
-	b.WriteString(fmt.Sprintf("- ソースコード変更: %s\n", allowText(t.Constraints.AllowSourceChanges)))
-	b.WriteString(fmt.Sprintf("- 本番環境アクセス: %s\n", allowText(t.Constraints.AllowProductionAccess)))
-	b.WriteString(fmt.Sprintf("- ネットワークテスト: %s\n", allowText(t.Constraints.AllowNetworkTest)))
+	b.WriteString("\n## Constraints\n\n")
+	b.WriteString(fmt.Sprintf("- Source code changes: %s\n", allowText(t.Constraints.AllowSourceChanges)))
+	b.WriteString(fmt.Sprintf("- Production access: %s\n", allowText(t.Constraints.AllowProductionAccess)))
+	b.WriteString(fmt.Sprintf("- Network testing: %s\n", allowText(t.Constraints.AllowNetworkTest)))
 	if len(t.Constraints.AllowedHosts) > 0 {
-		b.WriteString("- 許可ホスト: " + strings.Join(t.Constraints.AllowedHosts, ", ") + "\n")
+		b.WriteString("- Allowed hosts: " + strings.Join(t.Constraints.AllowedHosts, ", ") + "\n")
 	}
 	if t.Constraints.TimeLimitMinutes > 0 {
-		b.WriteString(fmt.Sprintf("- 時間制限: %d 分\n", t.Constraints.TimeLimitMinutes))
+		b.WriteString(fmt.Sprintf("- Time limit: %d minutes\n", t.Constraints.TimeLimitMinutes))
 	}
 	if t.Constraints.Notes != "" {
-		b.WriteString("- 備考: " + t.Constraints.Notes + "\n")
+		b.WriteString("- Notes: " + t.Constraints.Notes + "\n")
 	}
 	if len(t.AcceptanceCriteria) > 0 {
-		b.WriteString("\n## 完了条件\n\n")
+		b.WriteString("\n## Acceptance criteria\n\n")
 		for _, c := range t.AcceptanceCriteria {
 			b.WriteString("- [ ] " + c + "\n")
 		}
 	}
-	b.WriteString("\n## 成果物\n\n")
-	b.WriteString(fmt.Sprintf("共通ストレージ: `%s/TASK.../run-NNN/` (成果物の登録・一覧は `list_artifacts` / `get_artifact` で確認してください)\n", t.Project))
+	b.WriteString("\n## Artifacts\n\n")
+	b.WriteString(fmt.Sprintf("Shared storage: `%s/TASK.../run-NNN/` (register and list artifacts with `list_artifacts` / `get_artifact`)\n", t.Project))
 	return b.String()
 }
 
 func allowText(v bool) string {
 	if v {
-		return "許可"
+		return "allowed"
 	}
-	return "不許可(デフォルト)"
+	return "not allowed (default)"
 }
 
-// IssueLabels はタスク状態からラベル集合を作ります。
+// IssueLabels derives the label set from the task state.
 func IssueLabels(t *model.Task) []string {
 	labels := []string{
 		"ai-task-bridge",
@@ -430,29 +430,29 @@ func IssueLabels(t *model.Task) []string {
 	return labels
 }
 
-// RenderComment はコメントを Gitea 向け Markdown にします。
+// RenderComment renders a comment as Gitea Markdown.
 func RenderComment(c *model.Comment) string {
 	var header string
 	switch c.Kind {
 	case model.CommentKindInfoRequest:
-		header = "**追加情報の要求**"
+		header = "**Information request**"
 	case model.CommentKindInfoProvided:
-		header = "**追加情報の提供**"
+		header = "**Information provided**"
 	case model.CommentKindProgress:
-		header = "**進捗報告**"
+		header = "**Progress update**"
 	case model.CommentKindSystem:
-		header = "**システム通知**"
+		header = "**System notification**"
 	default:
-		header = "**コメント**"
+		header = "**Comment**"
 	}
 	var b strings.Builder
 	b.WriteString(header + " (by `" + c.Author + "`)\n\n")
 	b.WriteString(c.Body)
 	if c.Reason != "" {
-		b.WriteString("\n\n理由: " + c.Reason)
+		b.WriteString("\n\nReason: " + c.Reason)
 	}
 	if c.RelatedWorkItemID != "" {
-		b.WriteString("\n\n関連ワークアイテム: " + c.RelatedWorkItemID)
+		b.WriteString("\n\nRelated work item: " + c.RelatedWorkItemID)
 	}
 	return b.String()
 }

@@ -45,10 +45,10 @@ func TestAuthenticateValidToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.AgentID != "ado-agent" || p.Role != auth.RoleRequester {
-		t.Fatalf("Principal が想定外です: %+v", p)
+		t.Fatalf("unexpected principal: %+v", p)
 	}
 	if !p.HasProject("sample-product") || p.HasProject("other") {
-		t.Fatal("プロジェクト権限が不正です")
+		t.Fatal("project permissions are wrong")
 	}
 }
 
@@ -56,36 +56,36 @@ func TestAuthenticateInvalidToken(t *testing.T) {
 	a := setup(t)
 	for _, tok := range []string{"", "wrong", "secret-token-1 ", "SECRET-TOKEN-1"} {
 		if tok == "secret-token-1 " {
-			// 前後空白は TrimSpace されるため有効になる
+			// surrounding whitespace is trimmed, so the token is valid
 			if _, err := a.Authenticate(context.Background(), tok); err != nil {
-				t.Fatalf("前後空白は許容されるべきです: %v", err)
+				t.Fatalf("surrounding whitespace should be tolerated: %v", err)
 			}
 			continue
 		}
 		_, err := a.Authenticate(context.Background(), tok)
 		if err == nil {
-			t.Fatalf("不正なトークン %q が受理されました", tok)
+			t.Fatalf("an invalid token %q was accepted", tok)
 		}
 		if be := bridgeerr.As(err); be.Code != bridgeerr.CodeUnauthenticated {
-			t.Fatalf("エラーコードが想定外です: %s", be.Code)
+			t.Fatalf("unexpected error code: %s", be.Code)
 		}
 	}
 }
 
 func TestTokenIsHashed(t *testing.T) {
 	a := setup(t)
-	// 平文トークンが保存されていないことを確認する(エクスポートはできないため ListAgents で確認)
+	// verify that plaintext tokens are not stored (checked through ListAgents)
 	agents, err := a.ListAgents(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, ag := range agents {
 		if ag.TokenSHA256 != "" {
-			t.Fatalf("ListAgents にトークンハッシュが含まれています: %s", ag.TokenSHA256)
+			t.Fatalf("ListAgents exposes the token hash: %s", ag.TokenSHA256)
 		}
 	}
 	if h := auth.HashToken("secret-token-1"); h == "secret-token-1" || len(h) != 64 {
-		t.Fatalf("ハッシュが想定外です: %s", h)
+		t.Fatalf("unexpected hash: %s", h)
 	}
 }
 
@@ -95,7 +95,7 @@ func TestDisabledAgentRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := a.Authenticate(context.Background(), "secret-token-2"); err == nil {
-		t.Fatal("無効化済みエージェントが受理されました")
+		t.Fatal("a disabled agent was accepted")
 	}
 }
 
@@ -118,7 +118,7 @@ func TestRolePermissions(t *testing.T) {
 	}
 	for _, c := range cases {
 		if got := auth.Can(c.role, c.perm); got != c.want {
-			t.Fatalf("%s の %s が %v でした", c.role, c.perm, got)
+			t.Fatalf("%s for %s evaluated to %v", c.role, c.perm, got)
 		}
 	}
 }
@@ -126,9 +126,9 @@ func TestRolePermissions(t *testing.T) {
 func TestCheckProject(t *testing.T) {
 	p := &auth.Principal{AgentID: "w", Role: auth.RoleWorker, SupportedProjects: []string{"a"}}
 	if err := auth.CheckProject(p, "b"); err == nil {
-		t.Fatal("権限外プロジェクトが許可されました")
+		t.Fatal("a project outside the permissions was allowed")
 	}
 	if err := auth.CheckProject(p, "a"); err != nil {
-		t.Fatalf("権限内プロジェクトが拒否されました: %v", err)
+		t.Fatalf("a permitted project was rejected: %v", err)
 	}
 }

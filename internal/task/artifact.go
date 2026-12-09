@@ -11,29 +11,29 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/model"
 )
 
-// ArtifactSink は成果物ファイルの保存を担当するインタフェースです(internal/storage)。
+// ArtifactSink stores artifact files (implemented in internal/storage).
 type ArtifactSink interface {
-	// WriteArtifact は共通ストレージにバイト列を保存し、相対パスと絶対パスを返します。
+	// WriteArtifact stores bytes in shared storage and returns the relative and absolute paths.
 	WriteArtifact(project, taskID string, run int, category, filename string, data []byte) (relPath, absPath string, err error)
-	// VerifyRegistered は登録済みファイルを検証し、サイズと SHA-256 を返します。
+	// VerifyRegistered verifies a registered file and returns its size and SHA-256.
 	VerifyRegistered(relPath string) (size int64, sha256hex string, err error)
-	// ReadArtifact は相対パス配下のファイルを読み出します。
+	// ReadArtifact reads a file by relative path.
 	ReadArtifact(relPath string) ([]byte, error)
 }
 
-// RegisterArtifactParams は upload_artifact / register_artifact の共通入力です。
+// RegisterArtifactParams is shared by upload_artifact and register_artifact.
 type RegisterArtifactParams struct {
 	TaskID         string
 	Category       string
 	Filename       string
 	ContentType    string
-	Data           []byte // upload_artifact で使用
-	RelPath        string // register_artifact で使用
+	Data           []byte // used by upload_artifact
+	RelPath        string // used by register_artifact
 	ExpectedSHA256 string
 	AgentID        string
 }
 
-// ValidCategories は成果物カテゴリの一覧です。
+// ValidCategories lists the artifact categories.
 var ValidCategories = []string{"input", "output", "logs", "attachments", "screenshots", "recordings"}
 
 func validCategory(c string) bool {
@@ -48,13 +48,13 @@ func validCategory(c string) bool {
 	return false
 }
 
-// SaveArtifact は成果物を保存・登録します。
+// SaveArtifact stores and registers an artifact.
 func (s *Store) SaveArtifact(ctx context.Context, p RegisterArtifactParams) (*model.Artifact, error) {
 	if s.opt.Artifacts == nil {
-		return nil, bridgeerr.New(bridgeerr.CodeInternal, false, "成果物ストレージが設定されていません")
+		return nil, bridgeerr.New(bridgeerr.CodeInternal, false, "artifact storage is not configured")
 	}
 	if !validCategory(p.Category) {
-		return nil, bridgeerr.Invalid("category が不正です: %s (有効値: %s)",
+		return nil, bridgeerr.Invalid("invalid category: %s (valid: %s)",
 			p.Category, strings.Join(ValidCategories, ", "))
 	}
 	if p.Category == "" {
@@ -80,11 +80,11 @@ func (s *Store) SaveArtifact(ctx context.Context, p RegisterArtifactParams) (*mo
 		relPath = p.RelPath
 		absPath = p.RelPath
 		if p.ExpectedSHA256 != "" && !strings.EqualFold(p.ExpectedSHA256, sum) {
-			return nil, bridgeerr.Invalid("SHA-256 が一致しません(期待: %s, 実際: %s)", p.ExpectedSHA256, sum)
+			return nil, bridgeerr.Invalid("SHA-256 mismatch (expected %s, got %s)", p.ExpectedSHA256, sum)
 		}
 	} else {
 		if len(p.Data) == 0 {
-			return nil, bridgeerr.Invalid("content_base64 が空です")
+			return nil, bridgeerr.Invalid("content_base64 is empty")
 		}
 		relPath, absPath, err = s.opt.Artifacts.WriteArtifact(t.Project, t.TaskID, run, p.Category, p.Filename, p.Data)
 		if err != nil {
@@ -121,7 +121,7 @@ func (s *Store) SaveArtifact(ctx context.Context, p RegisterArtifactParams) (*mo
 	s.opt.Audit.Record(ctx, AuditEvent{Actor: p.AgentID, Action: "register_artifact",
 		TaskID: t.TaskID, Project: t.Project, Result: "ok", Detail: a.Filename})
 	if t.GiteaIssueNumber != nil {
-		_ = s.opt.Notifier.EnqueueStatus(ctx, t, "成果物を追加: "+a.Filename)
+		_ = s.opt.Notifier.EnqueueStatus(ctx, t, "artifact added: "+a.Filename)
 	}
 	return a, nil
 }
@@ -154,7 +154,7 @@ func guessContentType(name string) string {
 	}
 }
 
-// ListArtifacts は成果物一覧を返します。
+// ListArtifacts returns the artifacts of a task.
 func (s *Store) ListArtifacts(ctx context.Context, taskID string, categories []string, run int, limit, offset int) ([]*model.Artifact, int, error) {
 	var conds []string
 	var args []any
@@ -203,7 +203,7 @@ func (s *Store) ListArtifacts(ctx context.Context, taskID string, categories []s
 	return out, total, rows.Err()
 }
 
-// GetArtifact は成果物メタデータを取得します。
+// GetArtifact returns artifact metadata.
 func (s *Store) GetArtifact(ctx context.Context, id string) (*model.Artifact, error) {
 	var a model.Artifact
 	var created string
@@ -212,7 +212,7 @@ func (s *Store) GetArtifact(ctx context.Context, id string) (*model.Artifact, er
 		Scan(&a.ID, &a.TaskID, &a.Run, &a.Category, &a.Filename, &a.RelativePath,
 			&a.SizeBytes, &a.ContentType, &a.SHA256, &a.RegisteredBy, &created)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, bridgeerr.NotFound("成果物が見つかりません: %s", id)
+		return nil, bridgeerr.NotFound("artifact not found: %s", id)
 	}
 	if err != nil {
 		return nil, err
@@ -223,14 +223,14 @@ func (s *Store) GetArtifact(ctx context.Context, id string) (*model.Artifact, er
 	return &a, nil
 }
 
-// ReadArtifact は成果物の中身を読み出します。
+// ReadArtifact reads the artifact contents.
 func (s *Store) ReadArtifact(ctx context.Context, id string) (*model.Artifact, []byte, error) {
 	a, err := s.GetArtifact(ctx, id)
 	if err != nil {
 		return nil, nil, err
 	}
 	if s.opt.Artifacts == nil {
-		return nil, nil, bridgeerr.New(bridgeerr.CodeInternal, false, "成果物ストレージが設定されていません")
+		return nil, nil, bridgeerr.New(bridgeerr.CodeInternal, false, "artifact storage is not configured")
 	}
 	data, err := s.opt.Artifacts.ReadArtifact(a.RelativePath)
 	if err != nil {
@@ -239,14 +239,14 @@ func (s *Store) ReadArtifact(ctx context.Context, id string) (*model.Artifact, [
 	return a, data, nil
 }
 
-// artifactCount はタスクの成果物件数を返します。
+// artifactCount returns the number of artifacts of a task.
 func (s *Store) artifactCount(ctx context.Context, taskID string) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_artifacts WHERE task_id = ?`, taskID).Scan(&n)
 	return n, err
 }
 
-// TaskDetail はタスク詳細(集計込み)です。
+// TaskDetail is a task with aggregates.
 type TaskDetail struct {
 	Task               *model.Task      `json:"task"`
 	LatestResult       *model.Result    `json:"latest_result,omitempty"`
@@ -254,7 +254,7 @@ type TaskDetail struct {
 	Runs               []*model.TaskRun `json:"runs,omitempty"`
 }
 
-// GetTaskDetail はコメント数・成果物件数・最新結果を含む詳細を返します。
+// GetTaskDetail returns a task with comment/artifact counts, the latest result, and runs.
 func (s *Store) GetTaskDetail(ctx context.Context, taskID string) (*TaskDetail, error) {
 	t, err := s.GetTask(ctx, taskID)
 	if err != nil {
@@ -286,7 +286,7 @@ func (s *Store) GetTaskDetail(ctx context.Context, taskID string) (*TaskDetail, 
 	return d, nil
 }
 
-// ListRuns はタスクの実行履歴を返します。
+// ListRuns returns the run history of a task.
 func (s *Store) ListRuns(ctx context.Context, taskID string) ([]*model.TaskRun, int, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT task_id, run, agent_id, lease_id, storage_path,
 		started_at, ended_at, outcome FROM task_runs WHERE task_id = ? ORDER BY run ASC`, taskID)
@@ -316,5 +316,5 @@ func (s *Store) ListRuns(ctx context.Context, taskID string) ([]*model.TaskRun, 
 	return out, len(out), rows.Err()
 }
 
-// nowUTC はテスト用の時刻取得です。
+// nowUTC returns the current time in UTC.
 func nowUTC() time.Time { return time.Now().UTC() }

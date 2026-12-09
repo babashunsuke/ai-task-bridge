@@ -8,7 +8,7 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/task"
 )
 
-// TaskService は MCP ツールが必要とする業務ロジックです。
+// TaskService is the business logic required by the MCP tools.
 type TaskService interface {
 	CreateTask(ctx context.Context, p task.CreateTaskParams) (*model.Task, bool, error)
 	GetTask(ctx context.Context, taskID string) (*model.Task, error)

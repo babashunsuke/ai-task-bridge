@@ -1,4 +1,4 @@
-// Command ai-task-bridge は AI エージェント間の作業連携 MCP サーバです。
+// Command ai-task-bridge is the MCP server for inter-agent work coordination.
 package main
 
 import (
@@ -28,8 +28,8 @@ func main() {
 }
 
 func run() error {
-	cfgPath := flag.String("config", "/etc/ai-task-bridge/config.yaml", "設定ファイルのパス")
-	showVersion := flag.Bool("version", false, "バージョンを表示して終了")
+	cfgPath := flag.String("config", "/etc/ai-task-bridge/config.yaml", "path to the configuration file")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("ai-task-bridge", version)
@@ -86,7 +86,7 @@ func run() error {
 		IdleTimeout:  120 * time.Second,
 	}
 
-	// スケジューラ: リース回収と Gitea 同期再試行
+	// scheduler: lease reaping and Gitea sync retries
 	sched := scheduler.New(scheduler.Options{
 		LeaseReapInterval: time.Duration(cfg.Lease.ReapIntervalSeconds) * time.Second,
 		GiteaSyncInterval: time.Duration(cfg.Gitea.SyncIntervalSeconds) * time.Second,
@@ -105,7 +105,7 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("MCP サーバを開始します", "listen", cfg.Server.Listen, "path", cfg.Server.MCPPath)
+		logger.Info("starting the MCP server", "listen", cfg.Server.Listen, "path", cfg.Server.MCPPath)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -115,7 +115,7 @@ func run() error {
 	case err := <-errCh:
 		return err
 	case <-ctx.Done():
-		logger.Info("シャットダウンします")
+		logger.Info("shutting down")
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

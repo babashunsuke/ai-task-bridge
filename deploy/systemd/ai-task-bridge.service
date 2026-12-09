@@ -1,5 +1,5 @@
 [Unit]
-Description=AI Task Bridge (AI エージェント間の作業連携 MCP サーバ)
+Description=AI Task Bridge (MCP server for inter-agent work coordination)
 Documentation=file:///usr/share/doc/ai-task-bridge/README.md
 After=network-online.target
 Wants=network-online.target
@@ -13,25 +13,25 @@ ExecStart=/usr/bin/ai-task-bridge --config /etc/ai-task-bridge/config.yaml
 Restart=on-failure
 RestartSec=5s
 
-# --- Credentials (秘密情報はここから読む。設定ファイルには書かない) ---
-# 平文 (テスト用):
+# --- Credentials (secrets are read from here, never from the config file) ---
+# Plaintext (for testing):
 #   sudo systemd-creds encrypt --name=gitea_token /dev/stdin /etc/credstore.encrypted/gitea_token
-#   (標準入力からトークンを渡す)
-# TPM2 暗号化:
+#   (the token is read from standard input)
+# TPM2 encrypted:
 #   sudo systemd-creds encrypt --with-key=host+tpm2 --name=gitea_token <token file> /etc/credstore.encrypted/gitea_token
 #
-# 先頭の "-" は「ファイルが無ければスキップ」の意味です。
-# これにより Gitea を使わない / トークン未登録でもサービスは起動します。
-# (gitea.enabled=true でトークンが無い場合、アプリ側が明確なエラーを返します)
+# A leading "-" means "skip if the file is missing".
+# This lets the service start without Gitea or a registered token.
+# (with gitea.enabled=true and no token, the app reports a clear error)
 #
-# CREDENTIALS_DIRECTORY は systemd が自動で用意するため、手動で設定する必要はありません。
-# systemd は復号した Credential を /run/credentials/<unit>/ に置き、
-# 環境変数 CREDENTIALS_DIRECTORY をそのパスに設定します。
-# サーバは $CREDENTIALS_DIRECTORY/gitea_token を読みます。
+# systemd provides CREDENTIALS_DIRECTORY automatically; do not set it manually.
+# systemd decrypts the credential into /run/credentials/<unit>/ and sets
+# the CREDENTIALS_DIRECTORY environment variable to that path.
+# The server reads $CREDENTIALS_DIRECTORY/gitea_token.
 LoadCredentialEncrypted=-gitea_token:/etc/credstore.encrypted/gitea_token
 
-# --- ファイルシステム保護 ---
-# 設定・DB・成果物のみ書き込みを許可する
+# --- Filesystem protection ---
+# Allow writes only to configuration, database, and artifacts
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
@@ -59,12 +59,12 @@ UMask=0027
 ReadWritePaths=/var/lib/ai-task-bridge /srv/ai-task-exchange /var/backups/ai-task-bridge
 ReadOnlyPaths=/etc/ai-task-bridge
 
-# --- リソース制限 ---
+# --- Resource limits ---
 MemoryMax=1G
 TasksMax=256
 LimitNOFILE=8192
 
-# --- ログ ---
+# --- Logging ---
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ai-task-bridge

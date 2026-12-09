@@ -34,14 +34,14 @@ projects:
 func TestMultipleRepositoriesPerProject(t *testing.T) {
 	cfg, err := config.Load(writeConfig(t, base))
 	if err != nil {
-		t.Fatalf("設定を読み込めません: %v", err)
+		t.Fatalf("cannot load the configuration: %v", err)
 	}
 	p, ok := cfg.Project("sample-product")
 	if !ok {
-		t.Fatal("project が見つかりません")
+		t.Fatal("project not found")
 	}
 	if len(p.Repositories) != 3 {
-		t.Fatalf("リポジトリ数が想定外です: %d", len(p.Repositories))
+		t.Fatalf("unexpected repository count: %d", len(p.Repositories))
 	}
 }
 
@@ -56,19 +56,19 @@ func TestRepositoryForTaskType(t *testing.T) {
 		taskType string
 		want     string
 	}{
-		{"unit-test", "example-org/sample-driver"},         // task_types で振り分け
-		{"code-analysis", "example-org/sample-driver"},     // 同上
-		{"documentation", "example-org/sample-tools"},      // 同上
-		{"bug-reproduction", "example-org/sample-product"}, // 一致なし → primary
-		{"unknown-task", "example-org/sample-product"},     // 一致なし → primary
+		{"unit-test", "example-org/sample-driver"},         // routed by task_types
+		{"code-analysis", "example-org/sample-driver"},     // same as above
+		{"documentation", "example-org/sample-tools"},      // same as above
+		{"bug-reproduction", "example-org/sample-product"}, // no match -> primary
+		{"unknown-task", "example-org/sample-product"},     // no match -> primary
 	}
 	for _, c := range cases {
 		r, ok := p.RepositoryForTaskType(c.taskType)
 		if !ok {
-			t.Fatalf("%s: リポジトリを解決できません", c.taskType)
+			t.Fatalf("%s: cannot resolve a repository", c.taskType)
 		}
 		if got := r.FullName(); got != c.want {
-			t.Fatalf("%s: 解決先が想定外です got=%s want=%s", c.taskType, got, c.want)
+			t.Fatalf("%s: unexpected target got=%s want=%s", c.taskType, got, c.want)
 		}
 	}
 }
@@ -85,7 +85,7 @@ projects:
       - { owner: o, repo: r2 }
 `
 	if _, err := config.Load(writeConfig(t, body)); err == nil {
-		t.Fatal("primary が無い設定が受理されました")
+		t.Fatal("a configuration without primary was accepted")
 	}
 }
 
@@ -101,7 +101,7 @@ projects:
       - { owner: o, repo: r2, primary: true }
 `
 	if _, err := config.Load(writeConfig(t, body)); err == nil {
-		t.Fatal("primary が複数ある設定が受理されました")
+		t.Fatal("a configuration with multiple primaries was accepted")
 	}
 }
 
@@ -117,7 +117,7 @@ projects:
       - { owner: o, repo: r1 }
 `
 	if _, err := config.Load(writeConfig(t, body)); err == nil {
-		t.Fatal("リポジトリ重複が受理されました")
+		t.Fatal("a duplicate repository was accepted")
 	}
 }
 
@@ -131,7 +131,7 @@ projects:
   - key: p1
 `
 	if _, err := config.Load(writeConfig(t, body)); err == nil {
-		t.Fatal("gitea.enabled=true で repositories 未指定が受理されました")
+		t.Fatal("gitea.enabled=true without repositories was accepted")
 	}
 }
 
@@ -139,10 +139,10 @@ func TestShippedSamplesAreValid(t *testing.T) {
 	for _, name := range []string{"config.minimal.yaml", "config.yaml.example"} {
 		p := filepath.Join("..", "..", "configs", name)
 		if _, err := os.Stat(p); err != nil {
-			t.Skipf("%s が無いためスキップ", name)
+			t.Skipf("skipping because %s is missing", name)
 		}
 		if _, err := config.Load(p); err != nil {
-			t.Fatalf("同梱サンプル %s が無効です: %v", name, err)
+			t.Fatalf("shipped sample %s is invalid: %v", name, err)
 		}
 	}
 }

@@ -12,11 +12,11 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/task"
 )
 
-// ================= 情報交換 =================
+// ================= Information exchange =================
 
 type AddCommentIn struct {
-	TaskID string `json:"task_id" jsonschema:"タスクID"`
-	Body   string `json:"body" jsonschema:"コメント本文"`
+	TaskID string `json:"task_id" jsonschema:"task ID"`
+	Body   string `json:"body" jsonschema:"comment body"`
 }
 
 type CommentOut struct {
@@ -55,10 +55,10 @@ func (h *handlers) addComment(ctx context.Context, _ *mcp.CallToolRequest, in Ad
 }
 
 type ListCommentsIn struct {
-	TaskID string   `json:"task_id" jsonschema:"タスクID"`
+	TaskID string   `json:"task_id" jsonschema:"task ID"`
 	Kind   []string `json:"kind,omitempty" jsonschema:"comment/information-request/information-provided/progress/system"`
-	Limit  int      `json:"limit,omitempty" jsonschema:"取得件数(既定50, 最大200)"`
-	Offset int      `json:"offset,omitempty" jsonschema:"開始位置"`
+	Limit  int      `json:"limit,omitempty" jsonschema:"maximum number of items (default 50, max 200)"`
+	Offset int      `json:"offset,omitempty" jsonschema:"offset"`
 }
 
 type ListCommentsOut struct {
@@ -92,12 +92,12 @@ func (h *handlers) listComments(ctx context.Context, _ *mcp.CallToolRequest, in 
 }
 
 type RequestInformationIn struct {
-	TaskID            string   `json:"task_id" jsonschema:"タスクID"`
-	LeaseID           string   `json:"lease_id,omitempty" jsonschema:"リースID(確保中の場合)"`
-	NeededInformation string   `json:"needed_information" jsonschema:"必要とする情報(知りたい事実)の説明"`
-	Reason            string   `json:"reason,omitempty" jsonschema:"なぜ必要か"`
-	RelatedWorkItemID string   `json:"related_work_item_id,omitempty" jsonschema:"関連ワークアイテムID"`
-	Questions         []string `json:"questions,omitempty" jsonschema:"具体的な質問のリスト"`
+	TaskID            string   `json:"task_id" jsonschema:"task ID"`
+	LeaseID           string   `json:"lease_id,omitempty" jsonschema:"lease ID (when the task is claimed)"`
+	NeededInformation string   `json:"needed_information" jsonschema:"the information you need (the facts you want to know)"`
+	Reason            string   `json:"reason,omitempty" jsonschema:"why the information is needed"`
+	RelatedWorkItemID string   `json:"related_work_item_id,omitempty" jsonschema:"related work item ID"`
+	Questions         []string `json:"questions,omitempty" jsonschema:"list of concrete questions"`
 }
 
 func (h *handlers) requestInformation(ctx context.Context, _ *mcp.CallToolRequest, in RequestInformationIn) (*mcp.CallToolResult, any, error) {
@@ -120,16 +120,16 @@ func (h *handlers) requestInformation(ctx context.Context, _ *mcp.CallToolReques
 }
 
 type ListInfoReqIn struct {
-	TaskID         string `json:"task_id,omitempty" jsonschema:"タスクID(省略時は全タスク)"`
-	UnansweredOnly bool   `json:"unanswered_only,omitempty" jsonschema:"未回答のみ(既定 true)"`
-	Limit          int    `json:"limit,omitempty" jsonschema:"取得件数"`
-	Offset         int    `json:"offset,omitempty" jsonschema:"開始位置"`
+	TaskID         string `json:"task_id,omitempty" jsonschema:"task ID (default: all tasks)"`
+	UnansweredOnly bool   `json:"unanswered_only,omitempty" jsonschema:"unanswered only (default true)"`
+	Limit          int    `json:"limit,omitempty" jsonschema:"maximum number of items"`
+	Offset         int    `json:"offset,omitempty" jsonschema:"offset"`
 }
 
-// unanswered は未回答のみモードの既定値(true)を扱います。
+// unanswered handles the default of "unanswered only" (true).
 func (in ListInfoReqIn) unanswered() bool {
-	// bool のゼロ値は false だが、仕様上の既定は true。true のみ受け付け、
-	// false を明示したい場合は include_answered を使う。
+	// The zero value is false, but the documented default is true.
+	// Set the flag to include answered requests.
 	return !in.UnansweredOnly
 }
 
@@ -156,8 +156,8 @@ func (h *handlers) listInfoRequests(ctx context.Context, _ *mcp.CallToolRequest,
 }
 
 type ProvideInformationIn struct {
-	CommentID int64  `json:"comment_id" jsonschema:"回答する情報要求のコメントID"`
-	Body      string `json:"body" jsonschema:"提供する情報"`
+	CommentID int64  `json:"comment_id" jsonschema:"comment ID of the information request being answered"`
+	Body      string `json:"body" jsonschema:"the information being provided"`
 }
 
 func (h *handlers) provideInformation(ctx context.Context, _ *mcp.CallToolRequest, in ProvideInformationIn) (*mcp.CallToolResult, any, error) {
@@ -181,14 +181,14 @@ func (h *handlers) provideInformation(ctx context.Context, _ *mcp.CallToolReques
 	})
 }
 
-// ================= 成果物管理 =================
+// ================= Artifacts =================
 
 type UploadArtifactIn struct {
-	TaskID        string `json:"task_id" jsonschema:"タスクID"`
-	Filename      string `json:"filename" jsonschema:"ファイル名(パス不可)"`
-	ContentBase64 string `json:"content_base64" jsonschema:"ファイル内容のBase64"`
-	Category      string `json:"category,omitempty" jsonschema:"input/output/logs/attachments/screenshots/recordings (既定 output)"`
-	ContentType   string `json:"content_type,omitempty" jsonschema:"MIMEタイプ"`
+	TaskID        string `json:"task_id" jsonschema:"task ID"`
+	Filename      string `json:"filename" jsonschema:"file name (no path components)"`
+	ContentBase64 string `json:"content_base64" jsonschema:"file content as Base64"`
+	Category      string `json:"category,omitempty" jsonschema:"input/output/logs/attachments/screenshots/recordings (default output)"`
+	ContentType   string `json:"content_type,omitempty" jsonschema:"MIME type"`
 }
 
 type ArtifactOut struct {
@@ -224,10 +224,10 @@ func (h *handlers) uploadArtifact(ctx context.Context, _ *mcp.CallToolRequest, i
 	}
 	data, err := base64.StdEncoding.DecodeString(in.ContentBase64)
 	if err != nil {
-		// URL-safe / 改行入りも許容する。
+		// Also accept URL-safe alphabets and embedded newlines.
 		data, err = base64.RawStdEncoding.DecodeString(in.ContentBase64)
 		if err != nil {
-			return toolError(bridgeerr.Invalid("content_base64 を Base64 として解析できません"))
+			return toolError(bridgeerr.Invalid("content_base64 is not valid Base64"))
 		}
 	}
 	a, err := h.deps.Service.SaveArtifact(ctx, task.RegisterArtifactParams{
@@ -241,12 +241,12 @@ func (h *handlers) uploadArtifact(ctx context.Context, _ *mcp.CallToolRequest, i
 }
 
 type RegisterArtifactIn struct {
-	TaskID       string `json:"task_id" jsonschema:"タスクID"`
-	RelativePath string `json:"relative_path" jsonschema:"共通ストレージ上の相対パス(例: sample-product/TASK-000001/run-001/logs/test.log)"`
+	TaskID       string `json:"task_id" jsonschema:"task ID"`
+	RelativePath string `json:"relative_path" jsonschema:"relative path in shared storage, e.g. sample-product/TASK-000001/run-001/logs/test.log"`
 	Category     string `json:"category,omitempty" jsonschema:"input/output/logs/attachments/screenshots/recordings"`
-	Filename     string `json:"filename,omitempty" jsonschema:"表示用ファイル名(省略時はパスの末尾)"`
-	ContentType  string `json:"content_type,omitempty" jsonschema:"MIMEタイプ"`
-	SHA256       string `json:"sha256,omitempty" jsonschema:"期待するSHA-256(指定時は検証)"`
+	Filename     string `json:"filename,omitempty" jsonschema:"display file name (default: last path element)"`
+	ContentType  string `json:"content_type,omitempty" jsonschema:"MIME type"`
+	SHA256       string `json:"sha256,omitempty" jsonschema:"expected SHA-256 (verified when given)"`
 }
 
 func (h *handlers) registerArtifact(ctx context.Context, _ *mcp.CallToolRequest, in RegisterArtifactIn) (*mcp.CallToolResult, any, error) {
@@ -269,11 +269,11 @@ func (h *handlers) registerArtifact(ctx context.Context, _ *mcp.CallToolRequest,
 }
 
 type ListArtifactsIn struct {
-	TaskID   string   `json:"task_id,omitempty" jsonschema:"タスクID"`
-	Category []string `json:"category,omitempty" jsonschema:"カテゴリで絞り込み"`
-	Run      int      `json:"run,omitempty" jsonschema:"実行回数で絞り込み"`
-	Limit    int      `json:"limit,omitempty" jsonschema:"取得件数"`
-	Offset   int      `json:"offset,omitempty" jsonschema:"開始位置"`
+	TaskID   string   `json:"task_id,omitempty" jsonschema:"task ID"`
+	Category []string `json:"category,omitempty" jsonschema:"filter by category"`
+	Run      int      `json:"run,omitempty" jsonschema:"filter by run"`
+	Limit    int      `json:"limit,omitempty" jsonschema:"maximum number of items"`
+	Offset   int      `json:"offset,omitempty" jsonschema:"offset"`
 }
 
 type ListArtifactsOut struct {
@@ -292,7 +292,7 @@ func (h *handlers) listArtifacts(ctx context.Context, _ *mcp.CallToolRequest, in
 			return toolError(err)
 		}
 	} else if p.Role != auth.RoleAdmin {
-		return toolError(bridgeerr.Invalid("task_id を指定してください"))
+		return toolError(bridgeerr.Invalid("task_id is required"))
 	}
 	limit, offset := h.resolvePage(in.Limit, in.Offset)
 	items, total, err := h.deps.Service.ListArtifacts(ctx, in.TaskID, in.Category, in.Run, limit, offset)
@@ -307,7 +307,7 @@ func (h *handlers) listArtifacts(ctx context.Context, _ *mcp.CallToolRequest, in
 }
 
 type GetArtifactIn struct {
-	ArtifactID string `json:"artifact_id" jsonschema:"成果物ID"`
+	ArtifactID string `json:"artifact_id" jsonschema:"artifact ID"`
 }
 
 func (h *handlers) getArtifact(ctx context.Context, _ *mcp.CallToolRequest, in GetArtifactIn) (*mcp.CallToolResult, any, error) {
@@ -326,7 +326,7 @@ func (h *handlers) getArtifact(ctx context.Context, _ *mcp.CallToolRequest, in G
 		"artifact": toArtifactOut(a),
 		"retrieval": map[string]any{
 			"method":        "http",
-			"description":   "共通ストレージ上のファイルです。管理者が許可した手段(共有ストレージ/SFTP等)で取得してください。",
+			"description":   "The file lives in shared storage. Retrieve it by a means approved by your administrator (shared storage, SFTP, ...).",
 			"relative_path": a.RelativePath,
 			"sha256":        a.SHA256,
 			"size_bytes":    a.SizeBytes,

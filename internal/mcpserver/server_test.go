@@ -95,20 +95,20 @@ func connect(t *testing.T, e *env, token string) *mcp.ClientSession {
 	t.Cleanup(cancel)
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		t.Fatalf("接続できません: %v", err)
+		t.Fatalf("cannot connect: %v", err)
 	}
 	t.Cleanup(func() { session.Close() })
 	return session
 }
 
-// callTool はツールを呼び出し、テキストを map で返します。
+// callTool invokes a tool and returns its JSON text as a map.
 func callTool(t *testing.T, s *mcp.ClientSession, name string, args map[string]any) (map[string]any, bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
-		t.Fatalf("%s の呼び出しに失敗しました: %v", name, err)
+		t.Fatalf("%s failed: %v", name, err)
 	}
 	var text string
 	for _, c := range res.Content {
@@ -119,7 +119,7 @@ func callTool(t *testing.T, s *mcp.ClientSession, name string, args map[string]a
 	var out map[string]any
 	if text != "" {
 		if err := json.Unmarshal([]byte(text), &out); err != nil {
-			t.Fatalf("%s の出力を解析できません: %v\n%s", name, err, text)
+			t.Fatalf("cannot parse the output of %s: %v\n%s", name, err, text)
 		}
 	}
 	return out, res.IsError
@@ -134,7 +134,7 @@ func TestUnauthenticatedRejected(t *testing.T) {
 		Endpoint: e.URL, MaxRetries: 1,
 	}, nil)
 	if err == nil {
-		t.Fatal("認証なしで接続できてしまいました")
+		t.Fatal("connected without authentication")
 	}
 }
 
@@ -150,10 +150,10 @@ func TestToolsAreListed(t *testing.T) {
 		}
 		names = append(names, tool.Name)
 		if tool.Description == "" {
-			t.Fatalf("ツール %s に説明がありません", tool.Name)
+			t.Fatalf("tool %s has no description", tool.Name)
 		}
 		if tool.InputSchema == nil {
-			t.Fatalf("ツール %s に入力スキーマがありません", tool.Name)
+			t.Fatalf("tool %s has no input schema", tool.Name)
 		}
 	}
 	want := []string{
@@ -171,23 +171,23 @@ func TestToolsAreListed(t *testing.T) {
 	}
 	for _, w := range want {
 		if !have[w] {
-			t.Fatalf("ツール %s が登録されていません(登録: %v)", w, names)
+			t.Fatalf("tool %s is not registered (registered: %v)", w, names)
 		}
 	}
 }
 
-// TestFullScenario は設計書 §21 のシナリオを MCP 経由で実行します。
+// TestFullScenario runs the end-to-end scenario over MCP.
 func TestFullScenario(t *testing.T) {
 	e := setup(t)
 	ado := connect(t, e, "token-ado")
 	worker := connect(t, e, "token-sample-worker")
 
-	// 1-3. ADOã¨ã¼ã¸ã§ã³ã が作業依頼を登録
+	// 1-3. the ADO agent submits a work request
 	out, isErr := callTool(t, ado, "submit_task", map[string]any{
 		"project":         "sample-product",
 		"task_type":       "bug-reproduction",
-		"title":           "RTSP録画が途中で停止する",
-		"description":     "カメラからの RTSP 録画が 5 分程度で停止する事象の再現テスト",
+		"title":           "RTSP recording stops midway",
+		"description":     "Reproduce RTSP recording stopping after about 5 minutes",
 		"priority":        "high",
 		"idempotency_key": "ado-12345-rev7",
 		"source": map[string]any{
@@ -196,104 +196,104 @@ func TestFullScenario(t *testing.T) {
 			"work_item_type": "Bug", "revision": "7",
 		},
 		"related_items": []any{map[string]any{
-			"id": "12340", "relation": "parent", "title": "録画機能の安定性",
+			"id": "12340", "relation": "parent", "title": "recording stability",
 		}},
 		"repository":          "example-org/sample-product",
 		"git_ref":             "develop",
-		"requested_actions":   []any{"再現テスト", "ログ取得"},
-		"acceptance_criteria": []any{"再現可否が判定されている"},
+		"requested_actions":   []any{"reproduction test", "collect logs"},
+		"acceptance_criteria": []any{"reproduction outcome is determined"},
 		"constraints":         map[string]any{"allow_source_changes": false},
 	})
 	if isErr {
-		t.Fatalf("submit_task がエラー: %v", out)
+		t.Fatalf("submit_task failed: %v", out)
 	}
 	taskID, _ := out["task_id"].(string)
 	if taskID == "" {
-		t.Fatalf("task_id が返っていません: %v", out)
+		t.Fatalf("task_id was not returned: %v", out)
 	}
 	if out["status"] != "queued" {
-		t.Fatalf("初期状態が queued ではありません: %v", out["status"])
+		t.Fatalf("initial status is not queued: %v", out["status"])
 	}
 
-	// 冪等性: 同じキーで再送しても同じタスク
+	// idempotency: resending the same key returns the same task
 	out2, _ := callTool(t, ado, "submit_task", map[string]any{
-		"project": "sample-product", "task_type": "bug-reproduction", "title": "再送",
-		"description": "再送", "idempotency_key": "ado-12345-rev7",
+		"project": "sample-product", "task_type": "bug-reproduction", "title": "resend",
+		"description": "resend", "idempotency_key": "ado-12345-rev7",
 	})
 	if out2["task_id"] != taskID {
-		t.Fatalf("冪等性が保たれていません: %v", out2["task_id"])
+		t.Fatalf("idempotency is broken: %v", out2["task_id"])
 	}
 
-	// 4. Linux AI がタスクを取得(claim_next_task)
+	// 4. the Linux AI picks up the task (claim_next_task)
 	claim, isErr := callTool(t, worker, "claim_next_task", map[string]any{})
 	if isErr {
-		t.Fatalf("claim_next_task がエラー: %v", claim)
+		t.Fatalf("claim_next_task failed: %v", claim)
 	}
 	taskObj, ok := claim["task"].(map[string]any)
 	if !ok {
-		t.Fatalf("確保できるタスクがありません: %v", claim)
+		t.Fatalf("no task could be claimed: %v", claim)
 	}
 	leaseID, _ := taskObj["lease_id"].(string)
 	if leaseID == "" {
-		t.Fatal("lease_id が返っていません")
+		t.Fatal("lease_id was not returned")
 	}
 
-	// 5. 作業開始
+	// 5. start working
 	start, isErr := callTool(t, worker, "start_task", map[string]any{
 		"task_id": taskID, "lease_id": leaseID,
 	})
 	if isErr {
-		t.Fatalf("start_task がエラー: %v", start)
+		t.Fatalf("start_task failed: %v", start)
 	}
 	if start["status"] != "running" {
-		t.Fatalf("running になっていません: %v", start["status"])
+		t.Fatalf("status is not running: %v", start["status"])
 	}
 	storagePath, _ := start["storage_path"].(string)
 	if !strings.Contains(storagePath, "sample-product/TASK-") {
-		t.Fatalf("ストレージパスが想定外です: %s", storagePath)
+		t.Fatalf("unexpected storage path: %s", storagePath)
 	}
 
 	// 6. heartbeat
 	if _, isErr := callTool(t, worker, "heartbeat", map[string]any{
 		"task_id": taskID, "lease_id": leaseID,
 	}); isErr {
-		t.Fatal("heartbeat がエラー")
+		t.Fatal("heartbeat failed")
 	}
 
-	// 7. 不足情報を要求
+	// 7. request missing information
 	req, isErr := callTool(t, worker, "request_information", map[string]any{
 		"task_id":              taskID,
 		"lease_id":             leaseID,
-		"needed_information":   "使用したカメラとファームウェアのバージョン",
-		"reason":               "再現環境を合わせるため",
+		"needed_information":   "camera model and firmware version used",
+		"reason":               "to match the reproduction environment",
 		"related_work_item_id": "12345",
-		"questions":            []any{"カメラ型式は?", "ファームのバージョンは?"},
+		"questions":            []any{"which camera model?", "which firmware version?"},
 	})
 	if isErr {
-		t.Fatalf("request_information がエラー: %v", req)
+		t.Fatalf("request_information failed: %v", req)
 	}
 
-	// 8. ADOã¨ã¼ã¸ã§ã³ã が未回答の情報要求を確認して回答
+	// 8. the ADO agent answers the open information request
 	pending, _ := callTool(t, ado, "list_information_requests", map[string]any{})
 	items, _ := pending["items"].([]any)
 	if len(items) != 1 {
-		t.Fatalf("未回答の情報要求が1件ではありません: %v", pending)
+		t.Fatalf("expected exactly one open information request: %v", pending)
 	}
 	commentID := int64(items[0].(map[string]any)["comment_id"].(float64))
 	prov, isErr := callTool(t, ado, "provide_information", map[string]any{
-		"comment_id": commentID, "body": "AC-1000, ファーム v1.2 です",
+		"comment_id": commentID, "body": "AC-1000, firmware v1.2",
 	})
 	if isErr {
-		t.Fatalf("provide_information がエラー: %v", prov)
+		t.Fatalf("provide_information failed: %v", prov)
 	}
 
-	// 9-11. 再度確保して作業、成果物登録
+	// 9-11. claim again, do the work, register artifacts
 	claim2, _ := callTool(t, worker, "claim_task", map[string]any{"task_id": taskID})
 	lease2, _ := claim2["lease_id"].(string)
 	if _, isErr := callTool(t, worker, "start_task", map[string]any{
 		"task_id": taskID, "lease_id": lease2,
 	}); isErr {
-		t.Fatal("2回目の start_task がエラー")
+		t.Fatal("second start_task failed")
 	}
 	art, isErr := callTool(t, worker, "upload_artifact", map[string]any{
 		"task_id":        taskID,
@@ -303,84 +303,84 @@ func TestFullScenario(t *testing.T) {
 		"content_type":   "text/plain",
 	})
 	if isErr {
-		t.Fatalf("upload_artifact がエラー: %v", art)
+		t.Fatalf("upload_artifact failed: %v", art)
 	}
 	if art["sha256"] == "" {
-		t.Fatal("SHA-256 が返っていません")
+		t.Fatal("SHA-256 was not returned")
 	}
 
-	// 12. 結果提出
+	// 12. submit the result
 	res, isErr := callTool(t, worker, "submit_result", map[string]any{
 		"task_id":      taskID,
 		"lease_id":     lease2,
-		"summary":      "5分で録画が停止する事象を再現した",
+		"summary":      "Reproduced recording stopping after 5 minutes",
 		"repro_status": "reproduced",
 		"environment": map[string]any{
 			"os": "Ubuntu 24.04", "software_versions": "sample-product 2.3.0",
 			"git_commit": "abc1234",
 		},
 		"tests_performed": []any{
-			map[string]any{"name": "10分連続録画", "executed": true, "result": "failed"},
-			map[string]any{"name": "24時間連続録画", "executed": false},
+			map[string]any{"name": "10-minute continuous recording", "executed": true, "result": "failed"},
+			map[string]any{"name": "24-hour continuous recording", "executed": false},
 		},
 		"reproduction": map[string]any{
-			"steps":    []any{"カメラ接続", "録画開始", "5分待機"},
-			"expected": "録画が継続する", "actual": "5分で停止",
+			"steps":    []any{"connect camera", "start recording", "wait 5 minutes"},
+			"expected": "recording continues", "actual": "stops after 5 minutes",
 			"reproduction_count": 3, "passed": 1, "failed": 1,
-			"cause_candidates": []any{"RTSP keepalive 欠如"},
+			"cause_candidates": []any{"missing RTSP keepalive"},
 		},
-		"facts":       []any{map[string]any{"statement": "5分で停止", "verified": true}},
-		"assumptions": []any{map[string]any{"statement": "NIC の問題かもしれない"}},
+		"facts":       []any{map[string]any{"statement": "stops after 5 minutes", "verified": true}},
+		"assumptions": []any{map[string]any{"statement": "may be a NIC issue"}},
 	})
 	if isErr {
-		t.Fatalf("submit_result がエラー: %v", res)
+		t.Fatalf("submit_result failed: %v", res)
 	}
 	resultID := int64(res["result_id"].(float64))
 	if res["reproduction_status"] != "reproduced" {
-		t.Fatalf("再現結果が保持されていません: %v", res)
+		t.Fatalf("reproduction status was not preserved: %v", res)
 	}
 	md, _ := res["markdown"].(string)
-	if !strings.Contains(md, "再現手順") || !strings.Contains(md, "原因候補") {
-		t.Fatalf("Markdown が想定と異なります:\n%s", md)
+	if !strings.Contains(md, "Reproduction steps") || !strings.Contains(md, "Candidate causes") {
+		t.Fatalf("unexpected markdown:\n%s", md)
 	}
 
-	// 13-14. ADOã¨ã¼ã¸ã§ã³ã が結果取得・確認
+	// 13-14. the ADO agent fetches and reviews the result
 	if _, isErr := callTool(t, ado, "get_result", map[string]any{"task_id": taskID}); isErr {
-		t.Fatal("get_result がエラー")
+		t.Fatal("get_result failed")
 	}
 	rev, isErr := callTool(t, ado, "review_result", map[string]any{
-		"result_id": resultID, "decision": "approved", "comment": "再現確認 OK",
+		"result_id": resultID, "decision": "approved", "comment": "reproduction confirmed",
 	})
 	if isErr {
-		t.Fatalf("review_result がエラー: %v", rev)
+		t.Fatalf("review_result failed: %v", rev)
 	}
 	if rev["review_status"] != "approved" {
-		t.Fatalf("承認されていません: %v", rev["review_status"])
+		t.Fatalf("result was not approved: %v", rev["review_status"])
 	}
 
-	// 15-16. ADO 反映後に acknowledge_result
+	// 15-16. acknowledge after publishing to ADO
 	ack, isErr := callTool(t, ado, "acknowledge_result", map[string]any{
-		"result_id": resultID, "note": "ADO #12345 にコメント登録済み",
+		"result_id": resultID, "note": "comment added to ADO #12345",
 	})
 	if isErr {
-		t.Fatalf("acknowledge_result がエラー: %v", ack)
+		t.Fatalf("acknowledge_result failed: %v", ack)
 	}
-	// 17. 完了
+	// 17. complete
 	done, isErr := callTool(t, ado, "complete_task", map[string]any{
-		"task_id": taskID, "note": "完了",
+		"task_id": taskID, "note": "done",
 	})
 	if isErr {
-		t.Fatalf("complete_task がエラー: %v", done)
+		t.Fatalf("complete_task failed: %v", done)
 	}
 	if done["status"] != "completed" {
-		t.Fatalf("completed になっていません: %v", done["status"])
+		t.Fatalf("status is not completed: %v", done["status"])
 	}
 
-	// 最終状態確認
+	// final state check
 	final, _ := callTool(t, ado, "get_task", map[string]any{"task_id": taskID})
 	tk, _ := final["task"].(map[string]any)
 	if tk["status"] != "completed" {
-		t.Fatalf("最終状態が completed ではありません: %v", tk["status"])
+		t.Fatalf("final status is not completed: %v", tk["status"])
 	}
 }
 
@@ -389,46 +389,46 @@ func TestPermissionDenied(t *testing.T) {
 	observer := connect(t, e, "token-observer")
 	worker := connect(t, e, "token-sample-worker")
 
-	// observer は submit_task 不可
+	// an observer cannot submit_task
 	out, isErr := callTool(t, observer, "submit_task", map[string]any{
 		"project": "sample-product", "task_type": "bug-reproduction", "title": "x", "description": "y",
 	})
 	if !isErr {
-		t.Fatal("observer が submit_task できてしまいました")
+		t.Fatal("an observer was able to submit_task")
 	}
 	if errObj, ok := out["error"].(map[string]any); !ok || errObj["code"] != "FORBIDDEN" {
-		t.Fatalf("エラーコードが FORBIDDEN ではありません: %v", out)
+		t.Fatalf("error code is not FORBIDDEN: %v", out)
 	}
 
-	// worker は submit_task 不可
+	// a worker cannot submit_task
 	if _, isErr := callTool(t, worker, "submit_task", map[string]any{
 		"project": "sample-product", "task_type": "bug-reproduction", "title": "x", "description": "y",
 	}); !isErr {
-		t.Fatal("worker が submit_task できてしまいました")
+		t.Fatal("a worker was able to submit_task")
 	}
 
-	// requester は claim 不可
+	// a requester cannot claim
 	ado := connect(t, e, "token-ado")
 	if out, isErr := callTool(t, ado, "submit_task", map[string]any{
 		"project": "sample-product", "task_type": "bug-reproduction", "title": "x", "description": "y",
 	}); isErr {
-		t.Fatalf("requester の submit_task が失敗: %v", out)
+		t.Fatalf("submit_task by the requester failed: %v", out)
 	}
 	tasks, _ := callTool(t, ado, "list_tasks", map[string]any{})
 	items, _ := tasks["items"].([]any)
 	taskID := items[0].(map[string]any)["task_id"].(string)
 	if _, isErr := callTool(t, ado, "claim_task", map[string]any{"task_id": taskID}); !isErr {
-		t.Fatal("requester が claim_task できてしまいました")
+		t.Fatal("a requester was able to claim_task")
 	}
 
-	// 権限外プロジェクトの worker は claim 不可
+	// a worker cannot claim tasks from a project it does not support
 	other := connect(t, e, "token-other")
 	out, isErr = callTool(t, other, "claim_task", map[string]any{"task_id": taskID})
 	if !isErr {
-		t.Fatal("権限外プロジェクトのタスクを確保できてしまいました")
+		t.Fatal("a task from an unsupported project was claimed")
 	}
 	if errObj, ok := out["error"].(map[string]any); !ok || errObj["code"] != "PROJECT_NOT_ALLOWED" {
-		t.Fatalf("エラーコードが PROJECT_NOT_ALLOWED ではありません: %v", out)
+		t.Fatalf("error code is not PROJECT_NOT_ALLOWED: %v", out)
 	}
 }
 
@@ -437,50 +437,50 @@ func TestErrorResponseShape(t *testing.T) {
 	ado := connect(t, e, "token-ado")
 	out, isErr := callTool(t, ado, "get_task", map[string]any{"task_id": "TASK-999999"})
 	if !isErr {
-		t.Fatal("存在しないタスクが取得できました")
+		t.Fatal("a non-existent task was returned")
 	}
 	errObj, ok := out["error"].(map[string]any)
 	if !ok {
-		t.Fatalf("エラー構造が不正です: %v", out)
+		t.Fatalf("invalid error structure: %v", out)
 	}
 	for _, k := range []string{"code", "message", "retryable"} {
 		if _, ok := errObj[k]; !ok {
-			t.Fatalf("エラーに %s がありません: %v", k, errObj)
+			t.Fatalf("error is missing %s: %v", k, errObj)
 		}
 	}
 	if errObj["code"] != "NOT_FOUND" {
-		t.Fatalf("コードが NOT_FOUND ではありません: %v", errObj["code"])
+		t.Fatalf("code is not NOT_FOUND: %v", errObj["code"])
 	}
 }
 
 func TestAgentIDCannotBeSpoofed(t *testing.T) {
 	e := setup(t)
 	ado := connect(t, e, "token-ado")
-	// agent_id はスキーマに存在しないため、SDK のスキーマ検証で拒否される(なりすまし不可)。
+	// agent_id is not part of the schema, so schema validation rejects it (no spoofing).
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	res, err := ado.CallTool(ctx, &mcp.CallToolParams{Name: "submit_task", Arguments: map[string]any{
 		"project": "sample-product", "task_type": "bug-reproduction",
-		"title": "なりすましテスト", "description": "x",
+		"title": "spoofing test", "description": "x",
 		"agent_id": "admin", "requester": "someone-else",
 	}})
 	if err != nil {
 		t.Fatalf("unexpected transport error: %v", err)
 	}
 	if !res.IsError {
-		t.Fatal("スキーマ外の agent_id が受理されました")
+		t.Fatal("an out-of-schema agent_id was accepted")
 	}
 	out, isErr := callTool(t, ado, "submit_task", map[string]any{
 		"project": "sample-product", "task_type": "bug-reproduction",
-		"title": "なりすましテスト", "description": "x",
+		"title": "spoofing test", "description": "x",
 	})
 	if isErr {
-		t.Fatalf("submit_task が失敗: %v", out)
+		t.Fatalf("submit_task failed: %v", out)
 	}
 	detail, _ := callTool(t, ado, "get_task", map[string]any{"task_id": out["task_id"]})
 	tk, _ := detail["task"].(map[string]any)
 	if tk["requester"] != "ado-agent" {
-		t.Fatalf("requester がなりすまされています: %v", tk["requester"])
+		t.Fatalf("the requester was spoofed: %v", tk["requester"])
 	}
 }
 
@@ -492,21 +492,21 @@ func TestArtifactPathTraversalRejected(t *testing.T) {
 	})
 	taskID := out["task_id"].(string)
 	if isErr {
-		t.Fatal("submit_task が失敗")
+		t.Fatal("submit_task failed")
 	}
-	// register_artifact でのパス脱出
+	// path traversal through register_artifact
 	_, isErr = callTool(t, ado, "register_artifact", map[string]any{
 		"task_id": taskID, "relative_path": "../../../etc/passwd",
 	})
 	if !isErr {
-		t.Fatal("パストラバーサルが拒否されていません")
+		t.Fatal("path traversal was not rejected")
 	}
-	// upload_artifact のファイル名脱出
+	// file name traversal through upload_artifact
 	_, isErr = callTool(t, ado, "upload_artifact", map[string]any{
 		"task_id": taskID, "filename": "../evil.sh", "content_base64": "eA==",
 	})
 	if !isErr {
-		t.Fatal("ファイル名トラバーサルが拒否されていません")
+		t.Fatal("file name traversal was not rejected")
 	}
 }
 
@@ -516,29 +516,29 @@ func TestPagination(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		if _, isErr := callTool(t, ado, "submit_task", map[string]any{
 			"project": "sample-product", "task_type": "documentation",
-			"title": "ページングテスト", "description": "x",
+			"title": "pagination test", "description": "x",
 		}); isErr {
-			t.Fatal("submit_task が失敗")
+			t.Fatal("submit_task failed")
 		}
 	}
 	page1, _ := callTool(t, ado, "list_tasks", map[string]any{"limit": 2})
 	items1, _ := page1["items"].([]any)
 	if len(items1) != 2 {
-		t.Fatalf("1ページ目が2件ではありません: %d", len(items1))
+		t.Fatalf("the first page does not have 2 items: %d", len(items1))
 	}
 	if page1["total"].(float64) != 5 {
-		t.Fatalf("total が不正です: %v", page1["total"])
+		t.Fatalf("invalid total: %v", page1["total"])
 	}
 	next, ok := page1["next_offset"].(float64)
 	if !ok {
-		t.Fatalf("next_offset がありません: %v", page1)
+		t.Fatalf("next_offset is missing: %v", page1)
 	}
 	page2, _ := callTool(t, ado, "list_tasks", map[string]any{"limit": 2, "offset": int(next)})
 	items2, _ := page2["items"].([]any)
 	if len(items2) != 2 {
-		t.Fatalf("2ページ目が2件ではありません: %d", len(items2))
+		t.Fatalf("the second page does not have 2 items: %d", len(items2))
 	}
 	if items1[0].(map[string]any)["task_id"] == items2[0].(map[string]any)["task_id"] {
-		t.Fatal("ページが重複しています")
+		t.Fatal("pages overlap")
 	}
 }

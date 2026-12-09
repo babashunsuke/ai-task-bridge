@@ -1,4 +1,4 @@
-// Package bridgeerr は MCP レスポンスに載せる構造化エラーを定義します。
+// Package bridgeerr defines structured errors returned in MCP responses.
 package bridgeerr
 
 import (
@@ -8,7 +8,7 @@ import (
 	"net/http"
 )
 
-// Code はエラーコードです。
+// Code is an error code.
 type Code string
 
 const (
@@ -28,7 +28,7 @@ const (
 	CodeInternal               Code = "INTERNAL"
 )
 
-// Error は AI Task Bridge のドメインエラーです。
+// Error is an AI Task Bridge domain error.
 type Error struct {
 	Code      Code           `json:"code"`
 	Message   string         `json:"message"`
@@ -40,12 +40,12 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("%s: %s", e.Code, e.Message)
 }
 
-// New は新しいドメインエラーを作ります。
+// New creates a domain error.
 func New(code Code, retryable bool, format string, args ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...), Retryable: retryable}
 }
 
-// WithDetails は詳細情報を付与します。
+// WithDetails attaches extra details.
 func (e *Error) WithDetails(kv ...any) *Error {
 	if e.Details == nil {
 		e.Details = map[string]any{}
@@ -57,7 +57,7 @@ func (e *Error) WithDetails(kv ...any) *Error {
 	return e
 }
 
-// As は error から *Error を取り出します。該当しなければ INTERNAL に包みます。
+// As extracts an *Error from err, wrapping unknown errors as INTERNAL.
 func As(err error) *Error {
 	if err == nil {
 		return nil
@@ -69,7 +69,7 @@ func As(err error) *Error {
 	return &Error{Code: CodeInternal, Message: err.Error(), Retryable: true}
 }
 
-// JSON はエラーを JSON 文字列にします(秘匿情報は含めない)。
+// JSON renders the error as a JSON string (never includes secrets).
 func (e *Error) JSON() string {
 	b, err := json.Marshal(map[string]any{"error": e})
 	if err != nil {
@@ -78,7 +78,7 @@ func (e *Error) JSON() string {
 	return string(b)
 }
 
-// HTTPStatus は認証系エラーを HTTP ステータスに変換します。
+// HTTPStatus maps authentication/authorization errors to an HTTP status.
 func (e *Error) HTTPStatus() int {
 	switch e.Code {
 	case CodeUnauthenticated:
@@ -96,7 +96,7 @@ func (e *Error) HTTPStatus() int {
 	}
 }
 
-// よく使うエラー生成ヘルパ。
+// Convenience helpers.
 func Invalid(format string, args ...any) *Error {
 	return New(CodeInvalidArgument, false, format, args...)
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/babashunsuke/ai-task-bridge/internal/mcpserver"
 )
 
-// TestNoSecretInLogsOrResponses は認証失敗時にトークンがログ・レスポンスに出ないことを確認します。
+// TestNoSecretInLogsOrResponses verifies that tokens never appear in logs or responses.
 func TestNoSecretInLogsOrResponses(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -34,29 +34,29 @@ func TestNoSecretInLogsOrResponses(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	// 認証失敗時のレスポンスにトークンが含まれないこと
+	// the error response must not contain the token
 	be := bridgeerr.As(auth.ErrUnauthenticated)
 	if strings.Contains(be.JSON(), secret) {
-		t.Fatalf("エラーレスポンスにトークンが含まれています: %s", be.JSON())
+		t.Fatalf("error response contains the token: %s", be.JSON())
 	}
-	// 誤ったトークンで認証 → ログに出力しない
+	// authenticate with a wrong token; nothing must be logged
 	_, err = a.Authenticate(ctx, "wrong-"+secret)
 	if err == nil {
-		t.Fatal("不正なトークンが受理されました")
+		t.Fatal("an invalid token was accepted")
 	}
-	logger.Warn("認証に失敗しました", "code", "UNAUTHENTICATED")
+	logger.Warn("authentication failed", "code", "UNAUTHENTICATED")
 	if strings.Contains(buf.String(), secret) {
-		t.Fatalf("ログにトークンが含まれています: %s", buf.String())
+		t.Fatalf("logs contain the token: %s", buf.String())
 	}
-	// DB にはハッシュのみ
+	// only the hash is stored in the database
 	var stored string
 	if err := db.SQL().QueryRowContext(ctx,
 		`SELECT token_sha256 FROM agents WHERE agent_id='ado-agent'`).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if stored == secret || strings.Contains(stored, secret) {
-		t.Fatalf("平文トークンが保存されています: %s", stored)
+		t.Fatalf("a plaintext token is stored: %s", stored)
 	}
-	// 高レベル関数にも平文が漏れないことを確認
+	// ensure plaintext does not leak through higher-level helpers
 	_ = mcpserver.WithPrincipal
 }
