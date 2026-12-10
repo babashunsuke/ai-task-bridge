@@ -188,7 +188,7 @@ func cmdStatus(path string) error {
 		return err
 	}
 	logger := app.NewLogger("error", "text", os.Stdout)
-	a, err := app.Build(context.Background(), cfg, logger)
+	a, err := app.BuildWithOptions(context.Background(), cfg, logger, app.Options{SkipGitea: true})
 	if err != nil {
 		return err
 	}
@@ -227,7 +227,7 @@ func cmdTask(path string, args []string) error {
 		return err
 	}
 	logger := app.NewLogger("error", "text", os.Stdout)
-	a, err := app.Build(context.Background(), cfg, logger)
+	a, err := app.BuildWithOptions(context.Background(), cfg, logger, app.Options{SkipGitea: true})
 	if err != nil {
 		return err
 	}
@@ -358,7 +358,7 @@ func cmdArtifact(path string, args []string) error {
 		return err
 	}
 	logger := app.NewLogger("error", "text", os.Stdout)
-	a, err := app.Build(context.Background(), cfg, logger)
+	a, err := app.BuildWithOptions(context.Background(), cfg, logger, app.Options{SkipGitea: true})
 	if err != nil {
 		return err
 	}
@@ -389,8 +389,17 @@ func cmdGitea(path string, args []string) error {
 	if !cfg.Gitea.Enabled {
 		return fmt.Errorf("Gitea integration is disabled (gitea.enabled=false)")
 	}
+	// Only `ping` talks to Gitea. `status` and `resync` work on the outbox
+	// table alone, so they must not require the Gitea token: the CLI runs
+	// outside systemd, where $CREDENTIALS_DIRECTORY is never set.
+	switch args[0] {
+	case "ping", "status", "resync":
+	default:
+		return fmt.Errorf("unknown subcommand: gitea %s", args[0])
+	}
+	opts := app.Options{SkipGitea: args[0] != "ping"}
 	logger := app.NewLogger("error", "text", os.Stdout)
-	a, err := app.Build(context.Background(), cfg, logger)
+	a, err := app.BuildWithOptions(context.Background(), cfg, logger, opts)
 	if err != nil {
 		return err
 	}
@@ -426,9 +435,8 @@ func cmdGitea(path string, args []string) error {
 		}
 		fmt.Printf("re-queued %d item(s) for sync (processed on the next run)\n", n)
 		return nil
-	default:
-		return fmt.Errorf("unknown subcommand: gitea %s", args[0])
 	}
+	return nil
 }
 
 func cmdAgent(path string, args []string) error {
@@ -440,7 +448,7 @@ func cmdAgent(path string, args []string) error {
 		return err
 	}
 	logger := app.NewLogger("error", "text", os.Stdout)
-	a, err := app.Build(context.Background(), cfg, logger)
+	a, err := app.BuildWithOptions(context.Background(), cfg, logger, app.Options{SkipGitea: true})
 	if err != nil {
 		return err
 	}
@@ -592,7 +600,7 @@ func cmdCleanup(path string, args []string) error {
 	}
 
 	logger := app.NewLogger("error", "text", os.Stdout)
-	a, err := app.Build(context.Background(), cfg, logger)
+	a, err := app.BuildWithOptions(context.Background(), cfg, logger, app.Options{SkipGitea: true})
 	if err != nil {
 		return err
 	}
@@ -718,8 +726,10 @@ func cmdGiteaToken(cfg *config.Config, args []string) error {
 		fmt.Printf("\nNext steps:\n")
 		fmt.Printf("  1. Set the same name in the config if it differs:\n")
 		fmt.Printf("       gitea.token_credential: %q\n", *cred)
-		fmt.Printf("  2. Make sure the unit references it:\n")
-		fmt.Printf("       LoadCredentialEncrypted=-%s:%s\n", *cred, dest)
+		fmt.Printf("  2. Make sure the unit picks it up (optional by design):\n")
+		fmt.Printf("       ImportCredential=%s\n", *cred)
+		fmt.Printf("     Do NOT use LoadCredentialEncrypted=-%s:%s:\n", *cred, dest)
+		fmt.Printf("     systemd treats the leading '-' as part of the name and refuses to start.\n")
 		fmt.Printf("  3. Restart and verify:\n")
 		fmt.Printf("       sudo systemctl restart ai-task-bridge\n")
 		fmt.Printf("       sudo ai-task-bridge-cli gitea-token check\n")
@@ -745,6 +755,9 @@ func cmdGiteaToken(cfg *config.Config, args []string) error {
 			return fmt.Errorf("the decrypted token is empty")
 		}
 		fmt.Printf("OK: decrypted %s (length %d)\n", dest, len(tok))
+		// Decrypting here does not prove that systemd can hand the credential to
+		// the service: a malformed unit directive fails only at unit start-up.
+		checkUnitCredentials(name)
 		if cfg.Gitea.URL == "" {
 			fmt.Printf("gitea.url is not configured; skipping the connectivity test.\n")
 			return nil
@@ -781,6 +794,31 @@ func credentialDir() string {
 		return d
 	}
 	return "/etc/credstore.encrypted"
+}
+
+// unitFile is the systemd unit that consumes the credential.
+const unitFile = "/usr/lib/systemd/system/ai-task-bridge.service"
+
+// checkUnitCredentials warns about unit directives that cannot work at runtime.
+//
+// systemd parses "LoadCredentialEncrypted=-NAME:PATH" with "-NAME" as the
+// credential ID (unlike WorkingDirectory=, which honours a leading "-"), so
+// the embedded name NAME never matches and the unit fails with
+// status=243/CREDENTIALS. A missing plaintext file is not fatal for
+// LoadCredential=, so the leading "-" is never needed.
+func checkUnitCredentials(name string) {
+	if _, err := os.Stat(unitFile); err != nil {
+		return // unit not installed from this tree; nothing to check
+	}
+	if unitCredentialWarning(unitFile, name) {
+		fmt.Printf("WARNING: %s contains\n", unitFile)
+		fmt.Printf("           LoadCredentialEncrypted=-%s:...\n", name)
+		fmt.Printf("         systemd treats the leading '-' as part of the credential name and\n")
+		fmt.Printf("         refuses to start (status=243/CREDENTIALS). Use 'ImportCredential=%s'\n", name)
+		fmt.Printf("         or 'LoadCredentialEncrypted=%s:<path>' instead.\n", name)
+		return
+	}
+	fmt.Printf("OK: %s references the credential correctly\n", unitFile)
 }
 
 // requireRoot makes sure we can write to the credstore.
@@ -887,3 +925,14 @@ const (
 	ioctlGetTermios = 0x5401 // TCGETS
 	ioctlSetTermios = 0x5402 // TCSETS
 )
+
+// unitCredentialWarning reports whether path contains a
+// LoadCredentialEncrypted= directive whose leading "-" would be parsed by
+// systemd as part of the credential name.
+func unitCredentialWarning(path, name string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(b), "LoadCredentialEncrypted=-"+name+":")
+}

@@ -32,6 +32,17 @@
 | FILE_TOO_LARGE / PATH_REJECTED / STORAGE_QUOTA_EXCEEDED | ファイル関連 | false |
 | INTERNAL | その他 | true |
 
+### 引数検証エラーとの違い
+引数がスキーマに合わない場合(SDK の入力検証で落ちる場合)は、上記の構造化エラーではなく
+**プレーンテキスト**が返る(`isError: true`、`structuredContent` なし)。
+
+例: `validating "arguments": unknown/unexpected property ...`
+
+クライアントは次の両方をハンドリングする必要がある。
+
+1. `isError: true` かつ `structuredContent.error` あり → ドメインエラー
+2. `isError: true` かつ `structuredContent` なし → 入力検証エラー(メッセージ文字列)
+
 ### ページネーション
 一覧系は `limit`(既定 50, 最大 200)と `offset`(既定 0)、または `cursor` を受け付け、
 `{ "items": [...], "next_offset": 50 | null, "total": 123 }` を返す。
@@ -41,8 +52,17 @@
 
 ## 1. 作業依頼・検索
 
+### 有効な task_type
+`submit_task` / `claim_next_task` などで使える `task_type` は次の 13 種類のみ
+(それ以外は `TASK_TYPE_NOT_ALLOWED`)。既定: `bug-reproduction`, `test-plan`,
+`regression-test`, `integration-test`, `unit-test`, `code-analysis`, `code-review`,
+`root-cause-analysis`, `security-test`, `performance-test`, `documentation`,
+`technical-research`, `custom`。
+
 ### submit_task
 新規作業依頼の登録。`requester` 以上。
+
+> 引数名は `description`(本文)。`body` は受け付けない(未知プロパティは検証エラー)。
 
 | 引数 | 型 | 必須 | 説明 |
 |---|---|---|---|
@@ -83,7 +103,12 @@
 `task_id`。成功時 `{lease_id, lease_expires_at, heartbeat_interval_seconds, run, task}`。
 
 ### claim_next_task
-`project[]`, `task_type[]`, `priority_min` で条件指定。確保できるタスクがなければ `{task: null}`。
+`project[]`, `task_type[]`, `priority_min` で条件指定。`project` は**配列**で渡す
+(`{"project": ["sample-product"]}`)。文字列はスキーマエラーになる。
+確保できるタスクがなければ `{task: null}`。
+
+> 条件を省略するのではなく、自分が担当する project / task_type を明示することを推奨。
+> 認可上の制限も、この条件に含まれていないとタスクを取得できない。
 
 ### start_task
 `task_id`, `lease_id`。claimed → running。`run` ディレクトリを作成し `task_runs` に記録。

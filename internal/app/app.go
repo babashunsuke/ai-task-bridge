@@ -79,12 +79,32 @@ func ResolveCredential(name string) (string, error) {
 	}
 	return "", fmt.Errorf(
 		"Credential %q was not found. "+
-			"Register it with systemd LoadCredentialEncrypted, or set the %s environment variable for development.",
-		name, envKey)
+			"Under systemd, register it as an encrypted credential and reference it with "+
+			"ImportCredential=%s (or LoadCredentialEncrypted=%s:<path>). "+
+			"Outside systemd, set the %s environment variable (development only).",
+		name, name, name, envKey)
+}
+
+// Options controls which optional subsystems Build wires up.
+//
+// The admin CLI must not require the Gitea token: commands such as
+// `agent list`, `db migrate` and `backup` work on the database only, and the
+// CLI runs outside systemd, so $CREDENTIALS_DIRECTORY is never set for it.
+// Requiring the token there makes first-time setup impossible.
+type Options struct {
+	// SkipGitea leaves the Gitea client and syncer disabled even when
+	// cfg.Gitea.Enabled is true. Outbox rows are still recorded; they stay
+	// pending until a real server instance processes them.
+	SkipGitea bool
 }
 
 // Build constructs the app from configuration. It works with Gitea disabled.
 func Build(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, error) {
+	return BuildWithOptions(ctx, cfg, logger, Options{})
+}
+
+// BuildWithOptions constructs the app with explicit subsystem selection.
+func BuildWithOptions(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Options) (*App, error) {
 	db, err := database.Open(ctx, cfg.Database.Path)
 	if err != nil {
 		return nil, err
@@ -106,7 +126,7 @@ func Build(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*App, 
 	}
 	var giteaClient *gitea.Client
 	var svc gitea.TicketService
-	if cfg.Gitea.Enabled {
+	if cfg.Gitea.Enabled && !opts.SkipGitea {
 		token, err := ResolveCredential(cfg.Gitea.TokenCredential)
 		if err != nil {
 			db.Close()

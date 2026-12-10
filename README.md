@@ -70,12 +70,38 @@ EOF
 
 ./bin/ai-task-bridge-cli --config /tmp/atb.yaml db migrate
 ./bin/ai-task-bridge-cli --config /tmp/atb.yaml agent add \
-  --id ado-agent --role requester --projects sample-product
+  --id ado-agent --role requester --projects sample-product \
+  --types bug-reproduction,test-plan,code-analysis
 ./bin/ai-task-bridge-cli --config /tmp/atb.yaml agent add \
-  --id sample-worker-agent --role worker --projects sample-product
+  --id sample-worker-agent --role worker --projects sample-product \
+  --types bug-reproduction,test-plan,code-analysis
 ./bin/ai-task-bridge --config /tmp/atb.yaml &
 curl -s http://127.0.0.1:8140/healthz
 ```
+
+`--types` restricts which task types an agent may submit or work on. If you omit it
+for a non-admin agent, the agent is accepted for **every** task type; list the types
+explicitly to keep the scope tight.
+
+Only the following `task_type` values are accepted (anything else is rejected with
+`TASK_TYPE_NOT_ALLOWED`):
+
+```text
+bug-reproduction  test-plan  regression-test  integration-test  unit-test
+code-analysis  code-review  root-cause-analysis  security-test  performance-test
+documentation  technical-research  custom
+```
+
+### Calling the tools
+
+Some argument names and shapes are easy to guess wrong — the server validates them
+strictly and rejects unknown properties:
+
+- The task body is `description` (not `body`).
+- `claim_next_task` takes `project` as an **array**: `{"project": ["sample-product"]}`
+  (a bare string is rejected).
+- `submit_result` has no `details` field; use `summary` plus the optional
+  `markdown`, `repro_status`, `environment`, ... fields.
 
 For production installs see `docs/install.md`; for AI client configuration see `docs/mcp-clients/`.
 
