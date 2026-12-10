@@ -267,7 +267,9 @@ sudo ./scripts/uninstall.sh --purge  # データ・ユーザーも削除
 | 症状 | 確認点 |
 |---|---|
 | 起動しない | `sudo systemctl status ai-task-bridge` の `hint:` を読む(原因と対処が出ます)。詳細は `journalctl -u ai-task-bridge -n 100` |
-| `Credential "gitea_token" が見つかりません` | `/etc/credstore.encrypted/gitea_token` と `LoadCredentialEncrypted` 名 |
+| `Credential "gitea_token" が見つかりません` | `/etc/credstore.encrypted/gitea_token` と `ImportCredential` 名(または `LoadCredentialEncrypted` 名) |
+| `Embedded credential name 'gitea_token' does not match filename '-gitea_token', refusing` / `status=243/CREDENTIALS` | ユニットの `LoadCredentialEncrypted=-gitea_token:...` を `ImportCredential=gitea_token` に直す(先頭の `-` は名前の一部と解釈される) |
+| `Failed to open specified TCTI device file /dev/tpmrm0: Operation not permitted` / `Failed to set up credentials: Protocol error` / `status=243/CREDENTIALS` | TPM2 復号に `/dev/tpmrm0` が必要。ユニットで `PrivateDevices=false` と `SupplementaryGroups=tss` を設定する。または `gitea-token set --no-tpm2` で host 鍵のみの暗号化に切り替える |
 | 401 | クライアントのトークン。`agent list` で有効か |
 | 403 | ロール/プロジェクト権限 |
 | Gitea 同期失敗 | `gitea status` → `gitea ping` → `gitea resync` |

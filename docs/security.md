@@ -64,15 +64,34 @@
 
 `deploy/systemd/ai-task-bridge.service`:
 - `User=ai-task-bridge`(非 root)
-- `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`
+- `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`
+- `PrivateDevices=false` + `SupplementaryGroups=tss`
+  → **TPM2 暗号化資格情報を使う場合の必須条件**。systemd は exec 前に
+  `/dev/tpmrm0` で資格情報を復号するため、`PrivateDevices=true` だと
+  `Failed to open specified TCTI device file /dev/tpmrm0: Operation not permitted`
+  → `Failed to set up credentials: Protocol error`
+  (`status=243/CREDENTIALS`) で起動に失敗する。`/dev/tpmrm0` は
+  `crw-rw---- tss:tss` なのでサービスユーザを `tss` グループに入れる。
+  `PrivateDevices=true` を維持したい場合は `gitea-token set --no-tpm2`
+  (host 鍵のみ)で登録する。
 - `ProtectKernel*`, `ProtectControlGroups`, `ProtectClock`, `ProtectHostname`, `ProtectProc=invisible`
 - `RestrictNamespaces`, `RestrictRealtime`, `RestrictSUIDSGID`, `LockPersonality`
 - `MemoryDenyWriteExecute`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`
 - `SystemCallFilter=@system-service`、`CapabilityBoundingSet=`(全ケイパビリティ剥奪)
 - `ReadWritePaths` で書き込み先を限定
-- `LoadCredentialEncrypted=-gitea_token:/etc/credstore.encrypted/gitea_token`
-  → systemd が復号して `/run/credentials/<unit>/gitea_token` に置き、
-  `CREDENTIALS_DIRECTORY` を自動設定する(先頭の `-` は「無ければスキップ」)
+- `ImportCredential=gitea_token`
+  → systemd が `/etc/credstore.encrypted/` 等から資格情報を探して復号し、
+  `/run/credentials/<unit>/gitea_token` に置いて `CREDENTIALS_DIRECTORY` を自動設定する。
+  見つからなければ何も渡さない(「省略可能」を glob で実現)。要 systemd 254 以降。
+
+> **`LoadCredentialEncrypted=-NAME:PATH` と書いてはいけない。**
+> systemd は先頭の `-` を「省略可能」ではなく**資格情報名の一部**として解釈するため、
+> ファイルに埋め込まれた名前 `NAME` と要求された名前 `-NAME` が一致せず、
+> `Embedded credential name '…' does not match filename '-…', refusing` で
+> ユニットが `status=243/CREDENTIALS` で起動に失敗する。
+> `LoadCredential=`/`LoadCredentialEncrypted=` は平文ファイルが無くても致命的ではないので、
+> `-` を付ける必要自体がない。
+> `gitea-token check` はこの誤記を検出して警告する。
 
 TPM2 を使う場合:
 ```

@@ -69,12 +69,35 @@ EOF
 
 ./bin/ai-task-bridge-cli --config /tmp/atb.yaml db migrate
 ./bin/ai-task-bridge-cli --config /tmp/atb.yaml agent add \
-  --id ado-agent --role requester --projects sample-product
+  --id ado-agent --role requester --projects sample-product \
+  --types bug-reproduction,test-plan,code-analysis
 ./bin/ai-task-bridge-cli --config /tmp/atb.yaml agent add \
-  --id sample-worker-agent --role worker --projects sample-product
+  --id sample-worker-agent --role worker --projects sample-product \
+  --types bug-reproduction,test-plan,code-analysis
 ./bin/ai-task-bridge --config /tmp/atb.yaml &
 curl -s http://127.0.0.1:8140/healthz
 ```
+
+`--types` はエージェントが依頼・作業できる task type を制限します。非 admin エージェントで
+省略すると**全 task type が許可**されるため、対象を絞る場合は明示してください。
+
+受け付ける `task_type` は次の値のみです(それ以外は `TASK_TYPE_NOT_ALLOWED` で拒否):
+
+```text
+bug-reproduction  test-plan  regression-test  integration-test  unit-test
+code-analysis  code-review  root-cause-analysis  security-test  performance-test
+documentation  technical-research  custom
+```
+
+### ツール呼び出しの注意点
+
+引数名・型は推測しづらく、サーバ側で厳密に検証されます(未知のプロパティは即エラー)。
+
+- 依頼本文は `body` ではなく `description`。
+- `claim_next_task` の `project` は**配列**: `{"project": ["sample-product"]}`
+  (文字列だとスキーマエラー)。
+- `submit_result` に `details` は無い。`summary` と任意の `markdown` / `repro_status` /
+  `environment` などを使う。
 
 本番インストールは `docs/install.md`、AI クライアント設定は `docs/mcp-clients/` を参照。
 

@@ -20,21 +20,50 @@ RestartSec=5s
 # TPM2 encrypted:
 #   sudo systemd-creds encrypt --with-key=host+tpm2 --name=gitea_token <token file> /etc/credstore.encrypted/gitea_token
 #
-# A leading "-" means "skip if the file is missing".
-# This lets the service start without Gitea or a registered token.
-# (with gitea.enabled=true and no token, the app reports a clear error)
+# This is intentionally optional: the service must start without Gitea or a
+# registered token (with gitea.enabled=true and no token, the app reports a
+# clear error).
+#
+# Do NOT use a leading "-" on LoadCredentialEncrypted=. systemd treats the "-"
+# as part of the credential ID, so the embedded name "gitea_token" no longer
+# matches the requested ID "-gitea_token" and startup fails with
+# "Embedded credential name 'gitea_token' does not match filename
+# '-gitea_token', refusing" (status=243/CREDENTIALS).
+#
+# ImportCredential= is the correct way to make a credential optional: it is a
+# glob (a single trailing "*" is allowed) and simply yields nothing when no
+# matching credential exists. It searches the machine/system credential
+# stores and /etc/credstore/, /run/credstore/, /usr/lib/credstore/,
+# /run/credstore.encrypted/, /etc/credstore.encrypted/ and
+# /usr/lib/credstore.encrypted/ for a credential of that name.
+# Requires systemd 254 or newer (Debian 13 / Ubuntu 24.04 and later).
 #
 # systemd provides CREDENTIALS_DIRECTORY automatically; do not set it manually.
 # systemd decrypts the credential into /run/credentials/<unit>/ and sets
 # the CREDENTIALS_DIRECTORY environment variable to that path.
 # The server reads $CREDENTIALS_DIRECTORY/gitea_token.
-LoadCredentialEncrypted=-gitea_token:/etc/credstore.encrypted/gitea_token
+ImportCredential=gitea_token
 
 # --- Filesystem protection ---
 # Allow writes only to configuration, database, and artifacts
 NoNewPrivileges=true
 PrivateTmp=true
-PrivateDevices=true
+#
+# PrivateDevices= MUST stay disabled while the credential is TPM2 encrypted.
+# systemd decrypts LoadCredentialEncrypted=/ImportCredential= credentials
+# before exec, using /dev/tpmrm0; a private /dev does not expose it and the
+# unit dies with:
+#   ERROR:tcti:...Failed to open specified TCTI device file /dev/tpmrm0:
+#     Operation not permitted
+#   Failed to set up credentials: Protocol error (status=243/CREDENTIALS)
+#
+# TPM is not the only risk: the rest of the sandbox below stays in force.
+# If you re-enable PrivateDevices=true, encrypt the token with
+# `ai-task-bridge-cli gitea-token set --no-tpm2` (host key only) instead.
+PrivateDevices=false
+# /dev/tpmrm0 is owned by group tss (crw-rw----). The service user must be in
+# that group to open it. Harmless when the group does not exist.
+SupplementaryGroups=tss
 ProtectSystem=strict
 ProtectHome=true
 ProtectKernelTunables=true
